@@ -1,0 +1,42 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const {dialog}=require('electron');
+const {WIDTH,HEIGHT,encode}=require('../src/core/pet-png.cjs');
+module.exports=async({edit,waitFor,until,profile,requests})=>{
+  const selected=path.join(profile,'synthetic-pet.png'),template=path.join(profile,'blank.png');
+  const rows=Buffer.alloc((WIDTH*4+1)*HEIGHT);
+  rows.set([17,83,151,255],180*(WIDTH*4+1)+1+96*4);
+  fs.writeFileSync(selected,encode(rows));
+  const open=dialog.showOpenDialog,save=dialog.showSaveDialog;
+  let cancelled=true;
+  dialog.showOpenDialog=async()=>({canceled:cancelled,filePaths:cancelled?[]:[selected]});
+  dialog.showSaveDialog=async()=>({canceled:false,filePath:template});
+  const pixel="Array.from(document.querySelector('#avatar').getContext('2d').getImageData(96,180,1,1).data).join(',')";
+  try{
+    await waitFor("!document.querySelector('#skin-template').disabled");
+    await edit("document.querySelector('#skin-template').click()");
+    await waitFor("document.querySelector('#skin-status').textContent.includes('已保存')");
+    assert.ok(fs.readFileSync(template).equals(encode(Buffer.alloc(rows.length))));
+    await edit("document.querySelector('#skin-pick').click()");
+    await waitFor("!document.querySelector('#skin-pick').disabled");
+    assert.ok(await edit("document.querySelector('#skin-apply').disabled"));
+    cancelled=false;
+    await edit("document.querySelector('#skin-pick').click()");
+    await waitFor("!document.querySelector('#skin-apply').disabled");
+    await edit("const sel=document.querySelector('#skin-action');sel.selectedIndex=3;sel.dispatchEvent(new Event('change'))");
+    await waitFor("document.querySelector('#skin-frames').textContent.includes('待机')");
+    assert.equal(fs.existsSync(path.join(profile,'custom-pet.png')),false);
+    await edit("document.querySelector('#skin-apply').click()");
+    await until(pixel+"==='17,83,151,255'");
+    assert.ok(fs.existsSync(path.join(profile,'custom-pet.png')));
+    await waitFor("!document.querySelector('#skin-restore').disabled");
+    await edit("document.querySelector('#skin-restore').click()");
+    await waitFor("document.querySelector('#skin-status').textContent.includes('已恢复')");
+    await until(pixel+"!=='17,83,151,255'");
+    assert.equal(fs.existsSync(path.join(profile,'custom-pet.png')),false);
+    assert.equal(requests.length,0);
+    console.log('Packaged pet: transparent template, native chooser cancel, one-frame preview, apply and restore verified without API requests.');
+  }finally{dialog.showOpenDialog=open;dialog.showSaveDialog=save;}
+};

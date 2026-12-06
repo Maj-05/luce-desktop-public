@@ -1,0 +1,54 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Verify native chat shortcut in Electron
+        run: >
+          node -e "const {spawnSync}=require('node:child_process');
+          const result=spawnSync(require('electron'),['scripts/check-windows-shortcut.cjs'],{stdio:'inherit',timeout:60000});
+          if(result.error)throw result.error; process.exit(result.status ?? 1);"
+      - run: npm run dist:win
+      - name: Launch the portable EXE with a fresh profile
+        shell: pwsh
+        run: ./scripts/check-launch.ps1 -Portable (Get-ChildItem dist/Luce-*-x64.exe).FullName
+      - name: Verify package contents, first-use UI, PDF and paste
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "luce-portable-pdf"
+          $exe = (Get-ChildItem dist/Luce-*-x64.exe).FullName
+          7z x -y "-o$dir" $exe | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Portable extraction failed" }
+          $inner = Get-ChildItem $dir -Recurse -File | Where-Object Name -in 'app-64.7z','app-64.zip'
+          if ($inner) {
+            7z x -y "-o$dir/payload" $inner.FullName | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Payload extraction failed" }
+          }
+          $archives = @(Get-ChildItem $dir -Recurse -Filter app.asar -File)
+          if ($archives.Count -ne 1) { throw "Expected one packaged application archive" }
+          $env:LUCE_PACKAGED_RESOURCES = $archives[0].Directory.FullName
+          node scripts/check-distribution.cjs $env:LUCE_PACKAGED_RESOURCES
+          if ($LASTEXITCODE -ne 0) { throw "Distribution check failed" }
+          node -e "const r=require('node:child_process').spawnSync(require('electron'),['scripts/check-packaged-pdf.cjs'],{stdio:'inherit',timeout:60000});if(r.error)throw r.error;process.exit(r.status??1)"
+          exit $LASTEXITCODE
+      - name: Prepare portable release files
+        run: python scripts/package-release.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luce-Windows-x64
+          path: dist/release/*
+          if-no-files-found: error

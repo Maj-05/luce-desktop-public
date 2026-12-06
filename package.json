@@ -1,0 +1,86 @@
+{
+  "name": "luce-desktop",
+  "version": "0.4.4",
+  "description": "An animated Windows desktop companion with your choice of AI API, editable persona, and image and text-file chat.",
+  "private": true,
+  "main": "src/main.cjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/ui/app.js && node --check src/settings-preload.cjs && node --check src/ui/settings.js && node --check src/ui/motion-refined.js",
+    "dist:win": "electron-builder --win portable --x64 --publish never",
+    "pack:linux": "electron-builder --linux --dir --x64 --publish never"
+  },
+  "devDependencies": {
+    "@embedpdf/pdfium": "2.15.1",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.luce.desktop",
+    "productName": "Luce",
+    "artifactName": "Luce-${version}-${arch}.${ext}",
+    "files": [
+      "src/**/*",
+      "assets/luce.png",
+      "package.json",
+      "README.md",
+      "ASSETS.md",
+      "assets/luce-motion-refined.webp",
+      "!src/pdf/**",
+      "assets/pet-template.png",
+      "LICENSE",
+      "THIRD-PARTY.md"
+    ],
+    "portable": {
+      "unpackDirName": true
+    },
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "asarUnpack": [
+      "src/native/*.cs",
+      "src/core/pet-png.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "src/pdf/worker.cjs",
+        "to": "pdf/worker.cjs"
+      },
+      {
+        "from": "node_modules/@embedpdf/pdfium/dist/pdfium.wasm",
+        "to": "pdf/pdfium.wasm"
+      },
+      {
+        "from": "node_modules/@embedpdf/pdfium",
+        "to": "pdf/licenses",
+        "filter": [
+          "LICENSE",
+          "LICENSE.pdfium"
+        ]
+      },
+      {
+        "from": "node_modules/image-size/LICENSE",
+        "to": "licenses/image-size-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/electron/LICENSE",
+        "to": "licenses/electron-LICENSE.txt"
+      },
+      {
+        "from": "notices/NSIS-COPYING.txt",
+        "to": "licenses/NSIS-COPYING.txt"
+      }
+    ]
+  },
+  "dependencies": {
+    "image-size": "2.3.0"
+  },
+  "overrides": {
+    "tar": "8.1.3"
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}

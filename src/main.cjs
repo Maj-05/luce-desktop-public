@@ -1,0 +1,393 @@
+'use strict';
+const {app,BrowserWindow,screen,nativeImage,globalShortcut,ipcMain,dialog,safeStorage,session}=require('electron');
+const fs=require('node:fs/promises');
+const {inspect:inspectPet,petStore}=require('./core/pet-store.cjs');
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {randomUUID}=require('node:crypto');
+const {DEFAULT,normalize,binding,endpoint,draftKey}=require('./core/settings.cjs');
+const {captureRegion}=require('./core/region.cjs');
+const {memoryStore}=require('./core/memory.cjs');
+const {chatShortcut}=require('./core/chat-shortcut.cjs');
+let shortcutWarning='', chatReady=false, chatRequested=false;
+const shortcut=chatShortcut(globalShortcut,()=>{
+  if(!window || window.isDestroyed() || picking || !window.isEnabled())return;
+  if(!chatReady){chatRequested=true;return;}
+  focus(window);
+  window.webContents.send('luce:show-chat');
+});
+const {readPdf,inspectPdf,validateRange}=require('./core/pdf.cjs');
+let chatAbort,captureAbort,pdfAbort,pdfDraft;
+function discardPdf() {
+  pdfAbort?.abort();
+  pdfDraft=null;
+}
+const {ask}=require('./core/adapters.cjs');
+const {pasteDimensions,pastedImage,extensions,readSelectedFiles,supportsAttachments,unsupported}=require('./core/attachments.cjs');
+const {defs,makeRunner}=require('./core/tools.cjs');
+const page=path.join(__dirname,'ui','index.html');
+const settingsPage=path.join(__dirname,'ui','settings.html');
+const url=pathToFileURL(page).href;
+const settingsUrl=pathToFileURL(settingsPage).href;
+const preferences=preload=>({preload:path.join(__dirname,preload),contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false});
+let settingsWindow, probe, openSettingsAtStartup=process.argv.includes('--settings');
+let window, settings={...DEFAULT}, key='', persisted=null, pending=false, saving=false, picking=false, staged=null, conversation=[], ticker;
+function directory(){return app.getPath('userData');}
+function secure(){
+  try {return safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text');}
+  catch{return false;}
+}
+async function encrypt(value){
+  return (safeStorage.encryptStringAsync ? await safeStorage.encryptStringAsync(value) : safeStorage.encryptString(value)).toString('base64');
+}
+async function decrypt(value){
+  const data=Buffer.from(value,'base64');
+  return safeStorage.decryptStringAsync ? await safeStorage.decryptStringAsync(data) : safeStorage.decryptString(data);
+}
+async function load(){
+  try{
+    const data=JSON.parse(await fs.readFile(path.join(directory(),'settings.json'),'utf8'));
+    settings=normalize(data.settings);
+    if(data.secret?.binding===binding(settings)&&typeof data.secret.data==='string'&&secure()){
+      try{key=await decrypt(data.secret.data);persisted=data.secret;}catch{/* require re-entry */}
+    }
+  }catch{/* use defaults on first run / invalid local settings */}
+}
+function publicConfig(){return {settings:{...settings},shortcutWarning,hasKey:Boolean(key),savedKey:Boolean(persisted),secureStorage:secure()};}
+function allow(channel,fn,fromSettings=false){
+  ipcMain.handle(channel,async(event,...args)=>{
+    const target=fromSettings?settingsWindow:window;
+    if(!target||event.sender!==target.webContents||event.senderFrame!==target.webContents.mainFrame||
+      event.senderFrame.url!==(fromSettings?settingsUrl:url))throw new Error('此窗口无权使用该操作。');
+    return fn(...args);
+  });
+}
+function showState(state){if(window&&!window.isDestroyed()) window.webContents.send('luce:state',state);}
+let skins;
+function register(){
+  let skinBusy=false;
+  const publishSkin=()=>window?.webContents.send('luce:skin-changed',skins.current());
+  function skinAction(fn){
+    return async(...args)=>{
+      if(skinBusy)throw Error('请等待桌宠操作完成。');
+      const owner=settingsWindow;
+      skinBusy=true;
+      try{return await fn(owner,...args);}catch(e){
+        if(e.code)throw Error('本机文件无法读取或保存，请检查文件和目录权限。');
+        throw e;
+      }finally{skinBusy=false;}
+    };
+  }
+  allow('luce:skin-get',()=>skins.current());
+  allow('settings:skin-get',()=>skins.current(),true);
+  allow('settings:skin-pick',skinAction(async owner=>{
+    const choice=await dialog.showOpenDialog(owner,{title:'选择自绘桌宠透明 PNG',properties:['openFile'],filters:[{name:'PNG 图集',extensions:['png']}]});
+    if(choice.canceled||choice.filePaths.length!==1)return null;
+    const pet=await inspectPet(choice.filePaths[0]);
+    if(owner!==settingsWindow)return null;
+    return skins.stage(pet);
+  }),true);
+  allow('settings:skin-apply',skinAction(async(_owner,id)=>{await skins.apply(id);publishSkin();}),true);
+  allow('settings:skin-restore',skinAction(async()=>{await skins.restore();publishSkin();}),true);
+  allow('settings:skin-template',skinAction(async owner=>{
+    const pick=await dialog.showSaveDialog(owner,{title:'保存透明空白模板',defaultPath:'pet-template.png',filters:[{name:'PNG',extensions:['png']}]});
+    if(pick.canceled||!pick.filePath||owner!==settingsWindow)return false;
+    if(path.extname(pick.filePath).toLowerCase()!=='.png')throw Error('模板文件名需要以 .png 结尾。');
+    await fs.copyFile(path.join(__dirname,'../assets/pet-template.png'),pick.filePath);
+    return true;
+  }),true);
+  const memories=memoryStore(directory());
+  allow('luce:get',publicConfig);
+  allow('luce:memories',()=>memories.read());
+  allow('luce:memory-change',(action,value)=>{
+    if(pending)throw Error('请先停止回复。');
+    if(action==='enable')return memories.enable(value);
+    if(action==='remember')return memories.remember(value,key);
+    if(action==='forget')return memories.forget(value);
+    throw Error('无效的记忆操作。');
+  });
+  allow('luce:stop',()=>chatAbort?.abort());
+  allow('luce:capture',async()=>{
+    if(pending||picking||saving)throw Error('请等当前操作完成。');
+    if(!supportsAttachments(settings.protocol))throw Error(unsupported);
+    picking=true;captureAbort=new AbortController();
+    const w=window;
+    try{
+      w.hide();
+      const shot=await captureRegion(captureAbort.signal);
+      if(!shot)return null;
+      staged={id:randomUUID(),files:[shot]};
+      return {id:staged.id,endpoint:endpoint(settings),model:settings.model,preview:'data:image/png;base64,'+shot.data,
+        files:[{name:shot.name,size:shot.size,kind:'image'}]};
+    }finally{picking=false;captureAbort=null;if(!w.isDestroyed())w.show();}
+  });
+  allow('luce:pdf-pick',async()=>{
+    if(pending||saving||picking)throw Error('请等当前操作完成。');
+    if(!supportsAttachments(settings.protocol))throw Error(unsupported);
+    discardPdf();
+    const controller=new AbortController();
+    pdfAbort=controller;picking=true;
+    try{
+      const selection=await dialog.showOpenDialog(window,{
+        title:'选择一本 PDF 并指定页码',properties:['openFile'],filters:[{name:'PDF 文档',extensions:['pdf']}]
+      });
+      if(selection.canceled||controller.signal.aborted)return null;
+      if(selection.filePaths.length!==1)throw Error('每次请选择一份 PDF。');
+      const {bytes,name}=await readPdf(selection.filePaths[0]);
+      const {pages}=await inspectPdf(bytes,null,controller.signal);
+      controller.signal.throwIfAborted();
+      const id=randomUUID();
+      pdfDraft={id,name,bytes,pages};
+      return {id,name,pages};
+    }finally{picking=false;pdfAbort=null;}
+  });
+  allow('luce:pdf-cancel',discardPdf);
+  allow('luce:pdf-extract',async(id,first,last)=>{
+    if(pending||saving||picking)throw Error('请等当前操作完成。');
+    const draft=pdfDraft;
+    if(!draft||draft.id!==id)throw Error('PDF 选择已失效，请重新选择。');
+    const range=validateRange(first,last);
+    if(last>draft.pages)throw Error('页码超过文档总页数。');
+    const controller=new AbortController();
+    pdfAbort=controller;picking=true;
+    try{
+      const {text}=await inspectPdf(draft.bytes,range,controller.signal);
+      controller.signal.throwIfAborted();
+      const name=draft.name+'（第 '+first+'–'+last+' 页）';
+      const size=Buffer.byteLength(text);
+      staged={id:randomUUID(),files:[{kind:'text',name,size,text}]};
+      pdfDraft=null;
+      return {id:staged.id,files:[{kind:'text',name,size}],pdfText:text,
+        endpoint:endpoint(settings),model:settings.model};
+    }finally{picking=false;pdfAbort=null;}
+  });
+  allow('luce:open-settings',openSettings);
+  allow('settings:get',publicConfig,true);
+  allow('settings:close',(quit)=>{
+    settingsWindow.destroy();
+    if(quit===true)app.quit();
+  },true);
+  allow('settings:test',async v=>{
+    if(probe)throw new Error('连接测试正在进行。');
+    const next=normalize({...v,shortcutEnabled:false});
+    if(next.protocol==='demo')return {offline:true};
+    const proposed=draftKey(v,next,settings,key);
+    const controller=new AbortController();
+    probe=controller;
+    try{
+      await ask({settings:{...next,persona:'',tools:false},key:proposed,
+        history:[{role:'user',content:'Reply with OK.'}],signal:controller.signal});
+      return {offline:false};
+    }finally{if(probe===controller)probe=null;}
+  },true);
+  allow('settings:save',async v=>{
+    if(pending||saving||picking)throw new Error('请等当前操作完成后再保存设置。');
+    saving=true;
+    try {
+      const next=normalize(v);
+      const changed=binding(next)!==binding(settings)||next.model!==settings.model;
+      const proposed=draftKey(v,next,settings,key);
+      const secret=v.remember===true&&proposed&&secure()?{binding:binding(next),data:await encrypt(proposed)}:null;
+      const file=path.join(directory(),'settings.json');
+      await fs.mkdir(directory(),{recursive:true});
+      await shortcut.apply(next,async()=>{
+        await fs.writeFile(file+'.next',JSON.stringify({settings:next,secret}),{mode:0o600});
+        await fs.rename(file+'.next',file);
+      });
+      shortcutWarning='';
+      settings=next;key=proposed;persisted=secret;
+      if(changed){conversation=[];staged=null;discardPdf();}
+      window?.setAlwaysOnTop(next.alwaysOnTop);
+      const config={...publicConfig(),clearedChat:changed};
+      window?.webContents.send('luce:config-changed',config);
+      return config;
+    }finally{saving=false;}
+  },true);
+  allow('luce:layout',(opened)=>{
+    if (typeof opened!=='boolean') return;
+    const b=window.getBounds(), a=screen.getDisplayMatching(b).workArea;
+    const w=opened?Math.min(680,a.width):236,h=opened?Math.min(590,a.height):276;
+    window.setBounds({x:Math.max(a.x,Math.min(b.x,a.x+a.width-w)),y:Math.max(a.y,Math.min(b.y,a.y+a.height-h)),width:w,height:h});
+  });
+  allow('luce:minimize',()=>window.minimize());
+  allow('luce:quit',()=>app.quit());
+  allow('luce:reset',()=>{
+    if(pending||saving||picking)throw new Error('请等当前操作完成。');
+    conversation=[];staged=null;discardPdf();return true;
+  });
+  function pasteTarget(){
+    if(pending||saving||picking||pdfDraft)throw Error('请等当前操作完成后再粘贴。');
+    if(staged)throw Error('已选有附件。请先移除，再粘贴图片。');
+    if(!supportsAttachments(settings.protocol))throw Error(unsupported);
+    return JSON.stringify([binding(settings),settings.model]);
+  }
+  allow('luce:check-paste',(mediaType,bytes)=>{
+    const target=pasteTarget();
+    pasteDimensions(mediaType,bytes);
+    return target;
+  });
+  allow('luce:stage-paste',(bytes,target)=>{
+    if(target!==pasteTarget())throw Error('目标 API 或模型已变更，请重新粘贴。');
+    const file=pastedImage(bytes,nativeImage);
+    staged={id:randomUUID(),files:[file],pasted:true};
+    return {id:staged.id,files:[{kind:file.kind,name:file.name,size:file.size}],
+      preview:'data:image/png;base64,'+file.data,endpoint:endpoint(settings),model:settings.model};
+  });
+  allow('luce:discard-paste',id=>{
+    if(staged?.pasted&&staged.id===id)staged=null;
+  });
+  allow('luce:pick-attachments',async()=>{
+    if(pending||saving||picking)throw new Error('请等当前操作完成。');
+    if(!supportsAttachments(settings.protocol))throw new Error(unsupported);
+    picking=true;
+    try{
+      const selection=await dialog.showOpenDialog(window,{
+        title:'选择要交给 Luce 的图片或文本',
+        properties:['openFile','multiSelections'],
+        filters:[{name:'图片与 UTF-8 文本',extensions}]
+      });
+      if(selection.canceled)return null;
+      const files=await readSelectedFiles(selection.filePaths);
+      staged={id:randomUUID(),files};
+      return {id:staged.id,endpoint:endpoint(settings),model:settings.model,
+        files:files.map(({name,size,kind})=>({name,size,kind}))};
+    }finally{picking=false;}
+  });
+  allow('luce:clear-attachments',id=>{
+    if(pending||saving||picking)throw new Error('请等当前操作完成。');
+    if(staged?.id===id)staged=null;
+  });
+  allow('luce:chat',async (message,id,options={})=>{
+    if(pending||saving||picking)throw new Error('请等当前操作完成。');
+    if(typeof message!=='string'||!message.trim()||message.length>6000)throw new Error('消息必须为 1 至 6000 字符。');
+    if(id!==undefined && (typeof id!=='string'||staged?.id!==id))throw new Error('附件选择已失效，请重新选择。');
+    const attachments=id===undefined?[]:[...staged.files];
+    const controller=new AbortController();chatAbort=controller;
+    pending=true;
+    try{
+      if(options.memoryId){
+        const data=await memories.read();
+        const entry=data.enabled&&data.items.find(item=>item.id===options.memoryId);
+        if(!entry)throw Error('所选记忆已关闭或删除。');
+        attachments.push({kind:'text',name:'本轮选用的记忆',text:entry.text});
+      }
+      if(attachments.length){
+        if(!supportsAttachments(settings.protocol))throw new Error(unsupported);
+        showState('waiting');
+        const result=await dialog.showMessageBox(window,{
+          type:'question',buttons:['发送','取消'],defaultId:1,cancelId:1,noLink:true,
+          title:'发送 Luce 附件',message:'将以下附件发送到当前模型？',
+          signal:controller.signal,detail:[endpoint(settings),settings.model,...attachments.map(file=>'• '+file.name+(file.name==='本轮选用的记忆'?'：'+file.text:''))].join('\n')
+        });
+        controller.signal.throwIfAborted();
+        if(result.response!==0){showState('idle');return {cancelled:true};}
+        if(id!==undefined)staged=null;
+      }
+      showState('running');
+      controller.signal.throwIfAborted();
+      const history=[...(options.withHistory===false?[]:conversation.slice(-16)),{role:'user',content:message.trim()}];
+      const tools=!attachments.length&&settings.tools&&settings.protocol!=='json'?defs:[];
+      const runTool=makeRunner({dir:directory(),approve:async(d,args)=>{
+        showState('waiting');
+        const askNote=d.name==='list_notes'&&settings.protocol!=='demo'?'最近 12 条 Luce 笔记会发送到当前配置的模型。':'';
+        const detail=[d.description,args.text?'笔记内容：'+args.text:'',askNote].filter(Boolean).join('\n\n');
+        const result=await dialog.showMessageBox(window,{signal:controller.signal,type:'question',buttons:['允许一次','拒绝'],defaultId:1,cancelId:1,noLink:true,title:'Luce 工具请求',message:d.name,detail});
+        showState('running');
+        return !controller.signal.aborted&&result.response===0;
+      }});
+      const text=await ask({settings,key,history,attachments,tools,runTool,signal:controller.signal,
+        onDelta:delta=>{if(!controller.signal.aborted)window?.webContents.send('luce:delta',delta);}});
+      controller.signal.throwIfAborted();
+      // Replies may quote attachments, so exclude the entire turn from future requests.
+      if(!attachments.length)conversation=[...history,{role:'assistant',content:text}];
+      showState('waving'); return {text};
+    }catch(e){if(controller.signal.aborted){if(staged?.id===id)staged=null;showState('idle');return {stopped:true};}showState('failed');throw e;}
+    finally{chatAbort=null;pending=false;}
+  });
+}
+function restrict(w){
+  w.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  w.webContents.on('will-navigate',e=>e.preventDefault());
+  w.webContents.on('will-attach-webview',e=>e.preventDefault());
+}
+function focus(w){
+  if(w.isMinimized())w.restore();
+  w.show();w.focus();
+}
+function openSettings(){
+  if(settingsWindow){
+    focus(settingsWindow);
+    return;
+  }
+  const area=screen.getPrimaryDisplay().workArea;
+  const w=new BrowserWindow({
+    title:'Luce 设置',width:Math.min(840,area.width),height:Math.min(780,area.height),
+    minWidth:Math.min(450,area.width),minHeight:Math.min(390,area.height),
+    backgroundColor:'#11182a',show:false,autoHideMenuBar:true,webPreferences:preferences('settings-preload.cjs')
+  });
+  settingsWindow=w;
+  restrict(w);
+  w.setMenu(null);
+  w.once('ready-to-show',()=>focus(w));
+  w.on('close',event=>{
+    event.preventDefault();
+    w.webContents.send('settings:request-close',false);
+  });
+  w.webContents.on('render-process-gone',()=>w.destroy());
+  w.on('closed',()=>{
+    probe?.abort();
+    probe=null;
+    settingsWindow=null;skins?.discard();
+  });
+  w.loadFile(settingsPage);
+}
+function open(){
+  const area=screen.getPrimaryDisplay().workArea;
+  window=new BrowserWindow({
+    x:area.x+Math.max(0,area.width-260),y:area.y+Math.max(0,area.height-296),width:236,height:276,
+    transparent:true,backgroundColor:'#00000000',frame:false,alwaysOnTop:settings.alwaysOnTop,resizable:false,hasShadow:false,show:false,
+    title:'Luce',webPreferences:preferences('preload.cjs')
+  });
+  restrict(window);
+  window.once('ready-to-show',()=>settingsWindow?window.showInactive():window.show());
+  window.on('closed',()=>{chatAbort?.abort();captureAbort?.abort();discardPdf();clearInterval(ticker);window=null;});
+  window.webContents.once('did-finish-load',()=>{
+    chatReady=true;
+    if(chatRequested){chatRequested=false;focus(window);window.webContents.send('luce:show-chat');}
+  });
+  window.loadFile(page);
+  ticker=setInterval(()=>{
+    if(!settings.followCursor||!window||!window.isVisible()||window.isMinimized())return;
+    const b=window.getContentBounds(), p=screen.getCursorScreenPoint();
+    const x=p.x-(b.x+118),y=p.y-(b.y+125);
+    const n=Math.hypot(x,y)<38?-1:Math.round((Math.atan2(x,-y)*180/Math.PI+360)/22.5)%16;
+    window.webContents.send('luce:gaze',n);
+  },110);
+}
+if (!app.requestSingleInstanceLock()) app.quit();
+else{
+  app.on('second-instance',(_event,argv)=>{
+    if(argv.includes('--settings')){
+      if(window)openSettings();
+      else openSettingsAtStartup=true;
+    }else if(window)focus(window);
+  });
+  app.on('will-quit',()=>{discardPdf();shortcut.close();});
+  app.on('before-quit',event=>{
+    if(!settingsWindow)return;
+    event.preventDefault();
+    focus(settingsWindow);
+    settingsWindow.webContents.send('settings:request-close',true);
+  });
+  app.whenReady().then(async()=>{
+    session.defaultSession.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
+    session.defaultSession.setPermissionCheckHandler(()=>false);
+    await load();
+    try{await shortcut.apply(settings);}
+    catch(err){shortcutWarning=err.message;}
+    skins=petStore(directory());await skins.load();
+    register();open();
+    if(openSettingsAtStartup)openSettings();
+  });
+}
+app.on('window-all-closed',()=>app.quit());

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luce 设置</title>
+<link rel="stylesheet" href="settings.css">
+<script src="destination.js" defer></script>
+<script src="settings.js" defer></script>
+<script src="pet-settings.js" defer></script>
+</head>
+<body>
+<header class="window-head">
+  <div class="avatar" aria-hidden="true"></div>
+  <div><h1>Luce 设置</h1><p>连接自己的模型，或先用离线演示。</p></div>
+</header>
+<form id="settings-form" novalidate>
+  <div class="scroll">
+    <div class="settings-grid">
+      <section class="card" aria-labelledby="connection-heading">
+        <h2 id="connection-heading">模型连接</h2>
+        <fieldset id="connection-fields" disabled>
+          <label for="preset">服务商预设</label>
+          <select id="preset">
+            <option value="offline">离线演示</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="ollama">Ollama（本机）</option>
+            <option value="custom">自定义 API</option>
+          </select>
+          <div id="remote-fields" hidden>
+            <div class="field">
+              <label for="protocol">API 协议</label>
+              <select id="protocol">
+                <option value="responses">OpenAI Responses</option>
+                <option value="chat">Chat Completions（OpenAI 兼容）</option>
+                <option value="anthropic">Anthropic Messages</option>
+                <option value="json">自定义 JSON 网关</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="base-url">API 地址</label>
+              <input id="base-url" type="text" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="address-hint">
+              <small id="address-hint">远程地址须使用 HTTPS。本机可使用 HTTP。</small>
+            </div>
+            <div class="field">
+              <label for="model">模型 ID</label>
+              <input id="model" type="text" maxlength="256" spellcheck="false" autocomplete="off" placeholder="填入服务商提供的模型 ID">
+            </div>
+            <div class="field">
+              <label for="key">API Key <span class="optional">可选</span></label>
+              <input id="key" type="password" maxlength="4096" autocomplete="off" aria-describedby="key-state">
+              <small id="key-state"></small>
+              <label class="check"><input id="remember" type="checkbox">使用系统安全存储记住 Key</label>
+              <label class="check" id="clear-key-row" hidden><input id="clear-key" type="checkbox">保存时清除当前 Key</label>
+            </div>
+            <p id="destination" class="status"></p>
+            <div class="test-row">
+              <button id="test" type="button" class="secondary" aria-describedby="destination test-note">测试连接</button>
+              <small id="test-note">发送一条固定探测消息，可能计入一次 API 请求。</small>
+            </div>
+            <p id="test-status" class="status" role="status" hidden></p>
+          </div>
+          <p id="offline-note" class="offline">离线演示可直接聊天和体验桌宠动画。</p>
+        </fieldset>
+      </section>
+      <div class="side">
+        <section class="card" aria-labelledby="persona-heading">
+          <h2 id="persona-heading">Luce 人设</h2>
+          <fieldset id="persona-fields" disabled>
+            <label for="persona">称呼、语气和回复偏好</label>
+            <textarea id="persona" rows="6" maxlength="6000" spellcheck="false"></textarea>
+          </fieldset>
+        </section>
+        <section class="card" aria-labelledby="skin-heading">
+          <h2 id="skin-heading">自绘桌宠</h2>
+          <p>保存空白模板，在左上格画一帧就能用。每格 192 × 208 像素，脚底请对齐同一高度。导出静态 8 位 RGBA 透明 PNG，最大 8 MiB。</p>
+          <details><summary>查看各行画法</summary><p>从上到下为待机 6、右跑 8、左跑 8、挥手 4、跳跃 5、失败 8、等待 6、处理中 6、待审核 6。数字为各行可用列数。最后两行共 16 个注视方向，从正上方顺时针排列。空动作使用待机。</p></details>
+          <button type="button" id="skin-template">保存空白模板</button>
+          <button type="button" id="skin-pick">选择本机 PNG</button>
+          <div id="skin-preview" hidden>
+            <label for="skin-action">预览动作</label>
+            <select id="skin-action"><option>待机</option><option>右跑</option><option>左跑</option><option>挥手</option><option>跳跃</option><option>失败</option><option>等待</option><option>处理中</option><option>待审核</option><option>注视方向 1–8</option><option>注视方向 9–16</option></select>
+            <canvas id="skin-canvas" width="192" height="208" aria-label="桌宠预览"></canvas>
+            <p id="skin-frames"></p>
+          </div>
+          <button type="button" id="skin-apply" disabled>应用此桌宠</button>
+          <button type="button" id="skin-restore" disabled>恢复默认 Luce</button>
+          <p id="skin-status" role="status">图片仅在本机使用。关闭设置会放弃尚未应用的预览。</p>
+        </section>
+        <section class="card" aria-labelledby="pet-heading">
+          <h2 id="pet-heading">桌宠与工具</h2>
+          <fieldset id="pet-fields" disabled>
+            <label class="check"><input id="top" type="checkbox">桌宠始终置顶</label>
+            <label class="check"><input id="follow" type="checkbox">目光跟随鼠标</label>
+            <label class="check"><input id="shortcut-enabled" type="checkbox">使用全局快捷键唤出聊天</label>
+            <label for="chat-shortcut">聊天快捷键</label>
+            <input id="chat-shortcut" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Ctrl+Alt+L" aria-describedby="shortcut-hint shortcut-warning">
+            <small id="shortcut-hint">输入组合键名称，例如 Ctrl+Alt+L。保存后生效。</small>
+            <p id="shortcut-warning" class="status" role="status" hidden></p>
+            <label class="check"><input id="tools" type="checkbox" aria-describedby="tools-note">允许模型请求本机工具</label>
+            <small id="tools-note">时间和 Luce 笔记工具每次运行前都会询问。</small>
+          </fieldset>
+        </section>
+      </div>
+    </div>
+  </div>
+  <footer class="actions">
+    <p id="save-status" class="status" role="status"></p>
+    <div class="buttons">
+      <button id="cancel" type="button" class="secondary">取消</button>
+      <button id="save" type="submit" class="primary" disabled>保存设置</button>
+    </div>
+  </footer>
+</form>
+<dialog id="discard-dialog" aria-labelledby="discard-title" aria-describedby="discard-note">
+  <h2 id="discard-title">放弃未保存的更改？</h2>
+  <p id="discard-note">关闭设置窗口后，这次编辑的内容会丢失。</p>
+  <div class="buttons">
+    <button id="continue" type="button" class="secondary" autofocus>继续编辑</button>
+    <button id="discard" type="button" class="danger">放弃更改</button>
+  </div>
+</dialog>
+</body>
+</html>
