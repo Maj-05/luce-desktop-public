@@ -7,7 +7,15 @@ const DEFAULT = {
 };
 const protocols = ['demo','chat','responses','anthropic','json'];
 const {checkedUrl,endpoint} = require('../ui/destination.js');
-function normalize(value) {
+const PERSONA_LIMIT=6000;
+function checkedPersona(text,{file=false}={}) {
+  if(typeof text!=='string'||(file&&!text.trim())||!text.isWellFormed()||text.includes('\0')){
+    throw Error('请填写有效人设文字。');
+  }
+  if(text.length>PERSONA_LIMIT)throw Error('人设超过 '+PERSONA_LIMIT+' 个 UTF-16 单位，请在设置中精简后保存。');
+  return text;
+}
+function normalize(value,{loading=false}={}) {
   if (!value || typeof value !== 'object' || !protocols.includes(value.protocol)) throw new Error('未知的 API 协议。');
   const protocol = value.protocol;
   const baseUrl = protocol === 'demo' ? DEFAULT.baseUrl : checkedUrl(String(value.baseUrl ?? '').trim());
@@ -17,7 +25,10 @@ function normalize(value) {
   let chatShortcut = DEFAULT_SHORTCUT;
   try { chatShortcut = normalizeShortcut(value.chatShortcut ?? DEFAULT_SHORTCUT); }
   catch (err) { if (shortcutEnabled) throw err; }
-  return { shortcutEnabled,chatShortcut,protocol,baseUrl,model,persona:String(value.persona ?? '').slice(0,6000),tools:value.tools === true,alwaysOnTop:value.alwaysOnTop !== false,followCursor:value.followCursor !== false };
+  // Keep legacy text editable even if it fails today's save checks.
+  const persona=String(value.persona ?? '').replace(/\r\n?/g,'\n');
+  if(!loading)checkedPersona(persona);
+  return { shortcutEnabled,chatShortcut,protocol,baseUrl,model,persona,tools:value.tools === true,alwaysOnTop:value.alwaysOnTop !== false,followCursor:value.followCursor !== false };
 }
 function binding(s) { return s.protocol === 'demo' ? 'demo' : s.protocol + ':' + endpoint(s); }
 function draftKey(value, next, current, currentKey) {
@@ -27,4 +38,4 @@ function draftKey(value, next, current, currentKey) {
   if (key.length > 4096 || /[\r\n]/.test(key)) throw new Error('API Key 须为 4,096 字符以内的单行文本。');
   return key;
 }
-module.exports = {DEFAULT,normalize,endpoint,binding,draftKey};
+module.exports = {PERSONA_LIMIT,checkedPersona,DEFAULT,normalize,endpoint,binding,draftKey};

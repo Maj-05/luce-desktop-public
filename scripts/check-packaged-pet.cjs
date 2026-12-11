@@ -10,19 +10,23 @@ module.exports=async({edit,waitFor,until,profile,requests})=>{
   rows.set([17,83,151,255],180*(WIDTH*4+1)+1+96*4);
   fs.writeFileSync(selected,encode(rows));
   const open=dialog.showOpenDialog,save=dialog.showSaveDialog;
-  let cancelled=true;
-  dialog.showOpenDialog=async()=>({canceled:cancelled,filePaths:cancelled?[]:[selected]});
+  let cancelled=true,chosen=selected;
+  dialog.showOpenDialog=async()=>({canceled:cancelled,filePaths:cancelled?[]:[chosen]});
   dialog.showSaveDialog=async()=>({canceled:false,filePath:template});
   const pixel="Array.from(document.querySelector('#avatar').getContext('2d').getImageData(96,180,1,1).data).join(',')";
   try{
     await waitFor("!document.querySelector('#skin-template').disabled");
     await edit("document.querySelector('#skin-template').click()");
-    await waitFor("document.querySelector('#skin-status').textContent.includes('已保存')");
+    await waitFor("document.querySelector('#skin-status').textContent.includes('已保存') && document.querySelector('#skin-status').textContent.includes('选择本机 PNG')");
     assert.ok(fs.readFileSync(template).equals(encode(Buffer.alloc(rows.length))));
     await edit("document.querySelector('#skin-pick').click()");
     await waitFor("!document.querySelector('#skin-pick').disabled");
     assert.ok(await edit("document.querySelector('#skin-apply').disabled"));
-    cancelled=false;
+    cancelled=false;chosen=template;
+    await edit("document.querySelector('#skin-pick').click()");
+    await waitFor("document.querySelector('#skin-status').textContent.includes('待机行前 6 格') && document.querySelector('#skin-status').textContent.includes('1536 × 2288')");
+    assert.ok(await edit("document.querySelector('#skin-apply').disabled"));
+    chosen=selected;
     await edit("document.querySelector('#skin-pick').click()");
     await waitFor("!document.querySelector('#skin-apply').disabled");
     await edit("const sel=document.querySelector('#skin-action');sel.selectedIndex=3;sel.dispatchEvent(new Event('change'))");

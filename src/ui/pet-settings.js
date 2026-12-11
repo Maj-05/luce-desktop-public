@@ -29,17 +29,17 @@
     image=img;selected=pet;get('skin-preview').hidden=!pet;
     selector.selectedIndex=0;animate();
   }
-  async function act(fn){
+  async function act(fn,guidance=''){
     if(busy)return;
     busy=true;buttons();
-    try{await fn();}catch(e){status.textContent=String(e.message||e).replace(/^.*?Error:\s*/,'').slice(0,200);}
+    try{await fn();}catch(e){status.textContent=String(e.message||e).replace(/^.*?Error:\s*/,'').slice(0,200)+guidance;}
     finally{busy=false;buttons();}
   }
-  get('skin-template').onclick=()=>act(async()=>{if(await api.saveTemplate())status.textContent='已保存透明空白模板。';});
+  get('skin-template').onclick=()=>act(async()=>{if(await api.saveTemplate())status.textContent='已保存透明空白模板。用绘图软件打开，在待机行前 6 格之一画一帧，导出透明 PNG 后点「选择本机 PNG」。';});
   get('skin-pick').onclick=()=>act(async()=>{
     const pet=await api.pickSkin();if(!pet)return;
     await preview(pet);status.textContent='请检查预览，点「应用此桌宠」立即生效。';
-  });
+  },' 可从「保存空白模板」重新开始：保留 1536 × 2288 像素画布，在待机行前 6 格之一画一帧，导出透明 PNG 后重新选择。'+(selected?' 当前显示的是之前的预览，不是本次图片。':''));
   get('skin-apply').onclick=()=>act(async()=>{
     await api.applySkin(selected.id);active=true;selected={...selected,id:null};status.textContent='自绘桌宠已应用，重启后继续使用。';
   });

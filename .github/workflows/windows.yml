@@ -44,7 +44,8 @@ jobs:
           node scripts/check-distribution.cjs $env:LUCE_PACKAGED_RESOURCES
           if ($LASTEXITCODE -ne 0) { throw "Distribution check failed" }
           node -e "const r=require('node:child_process').spawnSync(require('electron'),['scripts/check-packaged-pdf.cjs'],{stdio:'inherit',timeout:60000});if(r.error)throw r.error;process.exit(r.status??1)"
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { throw "Packaged UI verification failed" }
+          ./scripts/check-upgrade.ps1 -NewResources $env:LUCE_PACKAGED_RESOURCES
       - name: Prepare portable release files
         run: python scripts/package-release.py dist
       - uses: actions/upload-artifact@v4
@@ -52,3 +53,22 @@ jobs:
           name: Luce-Windows-x64
           path: dist/release/*
           if-no-files-found: error
+  release-050:
+    needs: portable
+    if: github.event_name == 'push' && github.repository == 'Maj-05/luce-desktop-public' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Luce Desktop v0.5.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Luce-Windows-x64
+      - name: Publish verified Windows x64 build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip=Luce-0.5.0-Windows-x64.zip
+          grep -E '^[0-9a-f]{64}  Luce-0\.5\.0-Windows-x64\.zip$' SHA256SUMS.txt | sha256sum --check
+          unzip -p "$zip" RELEASE-NOTES.md > notes.md
+          gh release create v0.5.0 "$zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luce Desktop v0.5.0" --notes-file notes.md

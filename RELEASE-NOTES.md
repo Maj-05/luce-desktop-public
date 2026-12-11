@@ -1,6 +1,13 @@
-# Luce Desktop v0.4.4 · Windows x64
+# Luce Desktop v0.5.0 · Windows x64
 
-**便携版未签名。** 下载 Windows x64 ZIP 和 SHA256SUMS.txt，使用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对 ZIP，解压并运行 `Luce-0.4.4-x64.exe`。Windows 可能提示未知发布者，请遵守设备管理策略。
+**便携版未签名。** 下载 Windows x64 ZIP 和 SHA256SUMS.txt，使用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对 ZIP，解压并运行 `Luce-0.5.0-x64.exe`。Windows 可能提示未知发布者，请遵守设备管理策略。
+
+## 本次更新
+
+- 人设编辑器显示剩余容量。可单独导出当前草稿，也可预览 UTF-8 TXT 后替换草稿，点击「保存设置」才生效。上限为 6000 个 UTF-16 单位，超限时保留全文，请精简后再保存。
+- 在「附件」中单选一份本机 DOCX（最多 2 MiB），核对普通段落预览、模型和 API 后确认发送。表格内容不提取。只发送预览正文和通用标签，原文件、文件名和路径留在本机，本轮禁用工具且不带入后续聊天。
+- 可单独复制回复。向上翻阅时，流式回复不再强制滚到底部。发送失败可取回草稿手动重试。
+- 修复重启后已保存的 API Key 无法正常鉴权的问题，改进自绘桌宠导入错误提示。
 
 首次打开即可离线聊天。在「设置 → 自绘桌宠」保存透明模板，画一格待机就能预览、应用并在重启后继续使用。也可随时恢复内置 Luce。
 

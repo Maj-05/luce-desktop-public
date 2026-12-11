@@ -89,21 +89,61 @@ $('min').onclick=()=>bridge.minimize();
 $('quit').onclick=()=>bridge.quit();
 const protocolLabels={demo:'离线演示',chat:'Chat Completions',responses:'Responses',anthropic:'Anthropic Messages',json:'自定义 JSON'};
 function alertText(e){return String(e?.message??e).replace(/^.*?Error:\s*/,'').slice(0,320);}
-function line(text,role,temporary=false){
+function nearBottom(){
+  const list=$('messages');
+  return list.scrollHeight-list.clientHeight-list.scrollTop<=32;
+}
+function scrollToLatest(){
+  const list=$('messages');
+  list.scrollTop=list.scrollHeight;
+}
+function line(text,role,temporary=false,follow=true){
   const node=document.createElement('div');node.className='bubble '+role;node.textContent=text;
   if(temporary)node.classList.add('attachment-turn');
   $('messages').append(node);
   while($('messages').childElementCount>60)$('messages').firstElementChild.remove();
-  $('messages').scrollTop=$('messages').scrollHeight;
+  if(follow)scrollToLatest();
   return node;
+}
+function showReply(text,temporary,follow){
+  const bubble=line(text,'assistant',temporary,false);
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='copy-reply';
+  button.textContent='复制回复';
+  button.onclick=event=>{
+    if(!event.isTrusted)return;
+    let supplied=false;
+    function writeReply(copyEvent){
+      copyEvent.preventDefault();
+      copyEvent.clipboardData.setData('text/plain',text);
+      supplied=true;
+    }
+    document.addEventListener('copy',writeReply,true);
+    try{
+      const copied=document.execCommand('copy')&&supplied;
+      button.textContent=copied?'已复制':'复制失败，点此重试';
+    }catch{
+      button.textContent='复制失败，点此重试';
+    }finally{
+      document.removeEventListener('copy',writeReply,true);
+    }
+  };
+  bubble.append(button);
+  if(follow)scrollToLatest();
 }
 function attachmentStatus(text=''){
   $('attachment-status').textContent=text;
   $('attachment-status').hidden=!text;
 }
 function showAttachments(){
-  $('pdf-preview').textContent=selection?.pdfText??'';
-  $('pdf-preview').hidden=!selection?.pdfText;
+  const scope=$('docx-scope');
+  scope.hidden=!selection?.docx;
+  scope.textContent=selection?.docx
+    ? (selection.hasTable?'此文档含表格，表格内容已略过。':'')+'仅预览普通正文段落。请核对下方将发送的文字。'
+    : '';
+  $('pdf-preview').textContent=selection?.documentText??selection?.pdfText??'';
+  $('pdf-preview').hidden=!(selection?.documentText||selection?.pdfText);
   $('attachment-preview').hidden=!selection;
   const list=$('attachment-list');
   list.replaceChildren();
@@ -145,8 +185,8 @@ async function chooseAttachment(capture){
   picking=true;composerButtons();attachmentStatus();
   try{
     const next=capture?await bridge.capture():await bridge.pickAttachments();
-    if(next){selection=next;showAttachments();}
-  }catch(e){attachmentStatus(alertText(e));}
+    if(next){selection=next;showAttachments();if(next.docx)$('pdf-preview').focus();}
+  }catch(e){if(selection){await bridge.clearAttachments(selection.id).catch(()=>{});selection=null;showAttachments();}attachmentStatus(alertText(e));}
   finally{picking=false;composerButtons();}
 }
 function closePdf(){
@@ -218,9 +258,10 @@ $('reset').onclick=async()=>{
 let partial=null;
 bridge.onDelta(delta=>{
   if(!busy)return;
-  if(!partial)partial=line('','assistant',true);
+  const follow=nearBottom();
+  if(!partial)partial=line('','assistant',true,false);
   partial.textContent+=delta;
-  $('messages').scrollTop=$('messages').scrollHeight;
+  if(follow)scrollToLatest();
 });
 $('stop').onclick=()=>bridge.stop().catch(e=>attachmentStatus(alertText(e)));
 function displayMemories(data){
@@ -247,30 +288,39 @@ $('remember').onclick=()=>changeMemory('remember',$('memory-input').value);
 $('forget').onclick=()=>changeMemory('forget',$('memory-id').value);
 $('send-form').onsubmit=async e=>{
   e.preventDefault();
-  const input=$('message'),text=input.value.trim(),batch=selection;
+  const input=$('message'),draft=input.value,text=draft.trim(),batch=selection;
   if(!text||busy||picking||pdfDraft||(activePaste && activePaste===attachmentVersion))return;
   const memoryId=$('memory-enabled').checked?$('memory-id').value:'';
   attachmentVersion++;
   busy=true;partial=null;$('stop').hidden=false;$('send').hidden=true;composerButtons();attachmentStatus();
   for(const turn of $('messages').querySelectorAll('.attachment-turn'))turn.remove();
-  if(!batch&&!memoryId){input.value='';line(text,'user');}
+  let sentBubble;
+  if(!batch&&!memoryId){input.value='';sentBubble=line(text,'user');}
   else input.readOnly=true;
   try{
     const out=await bridge.chat(text,batch?.id,{memoryId,withHistory:$('with-history').checked!==false});
+    // Measure before removing the streaming bubble changes the scroll range.
+    const follow=nearBottom();
     if(partial){partial.remove();partial=null;}
     if(out.stopped){selection=null;showAttachments();attachmentStatus('已停止，本轮不会进入后续对话。');return;}
     if(out.cancelled)return;
     if(batch||memoryId){
       input.value='';selection=null;showAttachments();
-      line(text,'user',true);
+      line(text,'user',true,false);
     }
-    line(out.text,'assistant',Boolean(batch||memoryId));
+    showReply(out.text,Boolean(batch||memoryId),follow);
   }catch(err){
+    const follow=nearBottom();
     if(batch){
       await bridge.clearAttachments(batch.id).catch(()=>{});
       selection=null;showAttachments();
     }
-    line(alertText(err),'error');
+    // Keep a newer draft intact and never resend automatically.
+    if(sentBubble&&input.value===''){
+      input.value=draft;sentBubble.remove();
+      attachmentStatus('发送失败，原消息已放回输入框，请手动重试。');
+    }
+    line(alertText(err),'error',false,follow);
   }finally{partial?.remove();partial=null;$('memory-id').value='';$('stop').hidden=true;$('send').hidden=false;busy=false;input.readOnly=false;composerButtons();input.focus();}
 };
 $('message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send-form').requestSubmit();}};

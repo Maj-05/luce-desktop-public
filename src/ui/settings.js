@@ -27,6 +27,17 @@ function report(id,text='',type=''){
   if(id==='test-status')node.hidden=!text;
 }
 function errorText(err){return String(err?.message??err).replace(/^.*?Error:\s*/,'').slice(0,300);}
+function updatePersonaCount(){
+  const text=$('persona').value;
+  const limit=cfg?.personaLimit??6000;
+  const remaining=limit-text.length;
+  const invalid=!text.isWellFormed()||text.includes('\0');
+  const count=text.length+' / '+limit;
+  const hint=remaining<0?'超出 '+(-remaining)+'，请精简后再保存或导出':
+    invalid?'含无效字符，请修正后再保存或导出':'剩余 '+remaining;
+  report('persona-count',count+'　'+hint,remaining<0||invalid?'error':'');
+  return remaining>=0&&!invalid;
+}
 function refresh(){
   const draft=readDraft(), offline=draft.protocol==='demo';
   const sameAddress=cfg?.settings.protocol===draft.protocol&&cfg.settings.baseUrl===draft.baseUrl.replace(/\/+$/,'');
@@ -44,7 +55,7 @@ function refresh(){
   const busy=!cfg||saving||testing;
   for(const id of ['connection-fields','persona-fields','pet-fields'])$(id).disabled=busy;
   $('chat-shortcut').disabled=!draft.shortcutEnabled;
-  $('save').disabled=busy||(!dirty()&&!cfg?.shortcutWarning);
+  $('save').disabled=!updatePersonaCount()||busy||(!dirty()&&!cfg?.shortcutWarning);
   $('cancel').disabled=saving;
   $('remember').disabled=!cfg?.secureStorage||draft.clearKey;
   $('key').disabled=draft.clearKey;
@@ -112,6 +123,59 @@ form.oninput=event=>{
   if(event.target.closest('#connection-fields'))report('test-status');
   edited();
 };
+$('persona').oninput=()=>report('persona-status');
+const personaDialog=$('persona-dialog');
+const personaPreview=$('persona-preview');
+let pendingPersona=null;
+$('import-persona').onclick=async()=>{
+  const button=$('import-persona');
+  if(!cfg||saving||testing||button.disabled||personaDialog.open)return;
+  button.disabled=true;
+  report('persona-status');
+  try{
+    const text=await bridge.importPersona();
+    if(text===null||discardDialog.open||saving||testing)return;
+    personaPreview.value=text;
+    pendingPersona=text;
+    personaDialog.showModal();
+    personaPreview.scrollTop=0;
+  }catch(err){
+    pendingPersona=null;
+    personaPreview.value='';
+    report('persona-status',errorText(err),'error');
+  }finally{button.disabled=false;}
+};
+$('persona-cancel').onclick=()=>personaDialog.close();
+personaDialog.onclose=()=>{
+  if(personaDialog.open)return;
+  pendingPersona=null;
+  personaPreview.value='';
+};
+$('persona-apply').onclick=()=>{
+  if(!personaDialog.open||pendingPersona===null)return;
+  $('persona').value=pendingPersona;
+  personaDialog.close();
+  edited();
+  $('persona').focus();
+  report('persona-status','已填入人设草稿。点击「保存设置」后生效。');
+};
+$('export-persona').onclick=async()=>{
+  const button=$('export-persona');
+  if(!cfg||saving||testing||button.disabled)return;
+  const text=$('persona').value;
+  if(!updatePersonaCount())return;
+  if(!text.trim()){
+    report('persona-status','请先填写人设文字。','error');
+    return;
+  }
+  button.disabled=true;
+  report('persona-status','正在选择保存位置…');
+  try{
+    const written=await bridge.exportPersona(text);
+    report('persona-status',written?'已将点击导出时的人设保存为 UTF-8 文本。':'已取消导出。',written?'success':'');
+  }catch(err){report('persona-status',errorText(err),'error');}
+  finally{button.disabled=false;}
+};
 $('test').onclick=async()=>{
   if(!cfg||testing||saving||readDraft().protocol==='demo')return;
   testing=true;
@@ -125,7 +189,7 @@ $('test').onclick=async()=>{
 };
 form.onsubmit=async event=>{
   event.preventDefault();
-  if((!dirty()&&!cfg?.shortcutWarning)||saving||testing)return;
+  if(personaDialog.open||!updatePersonaCount()||(!dirty()&&!cfg?.shortcutWarning)||saving||testing)return;
   saving=true;
   refresh();
   report('save-status','正在保存…');
@@ -142,6 +206,7 @@ async function close(quit){
 }
 function requestClose(quit=false){
   if(saving)return;
+  if(personaDialog.open){personaDialog.close();return;}
   if(!dirty()){void close(quit);return;}
   quitAfterClose=quitAfterClose||quit;
   if(!discardDialog.open)discardDialog.showModal();
@@ -156,6 +221,10 @@ $('discard').onclick=()=>{
 discardDialog.onclose=()=>{quitAfterClose=false;};
 bridge.onCloseRequest(requestClose);
 document.addEventListener('keydown',event=>{
+  if(personaDialog.open){
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s')event.preventDefault();
+    return;
+  }
   if(event.isComposing||discardDialog.open)return;
   if(event.key==='Escape'){event.preventDefault();requestClose();}
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){

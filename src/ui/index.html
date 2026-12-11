@@ -43,13 +43,14 @@
       </fieldset>
       <div id="attachment-preview" hidden>
         <img id="shot-preview" hidden alt="待发送的图片预览"><ul id="attachment-list" aria-label="本轮选中的附件"></ul>
-        <pre id="pdf-preview" tabindex="0" aria-label="将发送的完整 PDF 选页文字" hidden></pre>
+        <small id="docx-scope" hidden></small>
+        <pre id="pdf-preview" tabindex="0" aria-label="将发送的预览文字" hidden></pre>
         <small id="attachment-target"></small>
         <small id="attachment-note">附件轮次暂停工具，也不会进入后续对话。图片需要支持视觉的模型。</small>
         <button id="clear-attachments" type="button">移除附件</button>
       </div>
       <small id="attachment-status" role="status" hidden></small>
-      <form id="send-form"><button id="pick-attachments" type="button" aria-label="选择附件">附件</button><button id="pick-pdf" type="button" title="选择 PDF 并预览选定页的文字">读 PDF</button><button id="capture" type="button" title="拖动选择区域，Esc 取消">圈图</button><textarea id="message" rows="2" maxlength="6000" aria-label="消息" placeholder="输入消息，或按 Ctrl+V 粘贴图片"></textarea><button id="send" class="primary">发送</button><button id="stop" type="button" hidden>停止</button></form>
+      <form id="send-form"><button id="pick-attachments" type="button" title="选择图片、文本或一份 DOCX" aria-label="选择附件">附件</button><button id="pick-pdf" type="button" title="选择 PDF 并预览选定页的文字">读 PDF</button><button id="capture" type="button" title="拖动选择区域，Esc 取消">圈图</button><textarea id="message" rows="2" maxlength="6000" aria-label="消息" placeholder="输入消息，或按 Ctrl+V 粘贴图片"></textarea><button id="send" class="primary">发送</button><button id="stop" type="button" hidden>停止</button></form>
     </div>
   </section>
 </main>

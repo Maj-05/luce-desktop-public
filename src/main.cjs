@@ -5,7 +5,7 @@ const {inspect:inspectPet,petStore}=require('./core/pet-store.cjs');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {randomUUID}=require('node:crypto');
-const {DEFAULT,normalize,binding,endpoint,draftKey}=require('./core/settings.cjs');
+const {PERSONA_LIMIT,checkedPersona,DEFAULT,normalize,binding,endpoint,draftKey}=require('./core/settings.cjs');
 const {captureRegion}=require('./core/region.cjs');
 const {memoryStore}=require('./core/memory.cjs');
 const {chatShortcut}=require('./core/chat-shortcut.cjs');
@@ -23,7 +23,7 @@ function discardPdf() {
   pdfDraft=null;
 }
 const {ask}=require('./core/adapters.cjs');
-const {pasteDimensions,pastedImage,extensions,readSelectedFiles,supportsAttachments,unsupported}=require('./core/attachments.cjs');
+const {readBoundedFile,pasteDimensions,pastedImage,extensions,readSelectedFiles,supportsAttachments,unsupported}=require('./core/attachments.cjs');
 const {defs,makeRunner}=require('./core/tools.cjs');
 const page=path.join(__dirname,'ui','index.html');
 const settingsPage=path.join(__dirname,'ui','settings.html');
@@ -42,18 +42,33 @@ async function encrypt(value){
 }
 async function decrypt(value){
   const data=Buffer.from(value,'base64');
-  return safeStorage.decryptStringAsync ? await safeStorage.decryptStringAsync(data) : safeStorage.decryptString(data);
+  const invalid=()=>new Error('无法读取已保存的 API Key，请重新输入。');
+  function checkedKey(result){
+    if(typeof result!=='string'||!result.length||result.trim()!==result||
+      result.length>4096||/[\r\n]/.test(result))throw invalid();
+    return result;
+  }
+  if(!safeStorage.decryptStringAsync)return checkedKey(safeStorage.decryptString(data));
+  // Electron 45 returns an object, not the plaintext string itself.
+  async function read(){
+    const decoded=await safeStorage.decryptStringAsync(data);
+    if(!decoded||typeof decoded.shouldReEncrypt!=='boolean')throw invalid();
+    return {result:checkedKey(decoded.result),shouldReEncrypt:decoded.shouldReEncrypt};
+  }
+  const decoded=await read();
+  // The async contract requests a second read after a storage-key rotation.
+  return decoded.shouldReEncrypt?(await read()).result:decoded.result;
 }
 async function load(){
   try{
     const data=JSON.parse(await fs.readFile(path.join(directory(),'settings.json'),'utf8'));
-    settings=normalize(data.settings);
+    settings=normalize(data.settings,{loading:true});
     if(data.secret?.binding===binding(settings)&&typeof data.secret.data==='string'&&secure()){
       try{key=await decrypt(data.secret.data);persisted=data.secret;}catch{/* require re-entry */}
     }
   }catch{/* use defaults on first run / invalid local settings */}
 }
-function publicConfig(){return {settings:{...settings},shortcutWarning,hasKey:Boolean(key),savedKey:Boolean(persisted),secureStorage:secure()};}
+function publicConfig(){return {personaLimit:PERSONA_LIMIT,settings:{...settings},shortcutWarning,hasKey:Boolean(key),savedKey:Boolean(persisted),secureStorage:secure()};}
 function allow(channel,fn,fromSettings=false){
   ipcMain.handle(channel,async(event,...args)=>{
     const target=fromSettings?settingsWindow:window;
@@ -162,6 +177,54 @@ function register(){
     }finally{picking=false;pdfAbort=null;}
   });
   allow('luce:open-settings',openSettings);
+  let importingPersona=false;
+  allow('settings:import-persona',async()=>{
+    if(importingPersona)throw Error('请等待上一次导入完成。');
+    const owner=settingsWindow;
+    importingPersona=true;
+    try{
+      const choice=await dialog.showOpenDialog(owner,{
+        title:'选择本机人设 TXT 文件',properties:['openFile'],
+        filters:[{name:'UTF-8 纯文本',extensions:['txt']}]
+      }).catch(()=>{throw Error('无法打开文件选择窗口。');});
+      if(choice.canceled||owner!==settingsWindow)return null;
+      const [file]=choice.filePaths;
+      if(choice.filePaths.length!==1||path.extname(file).toLowerCase()!=='.txt'||/^(?:\\\\|\/\/)/.test(file)){
+        throw Error('请选择一份本机 TXT 文件。');
+      }
+      const bytes=await readBoundedFile(file,'人设 TXT',24*1024,'文件超过 24 KiB，请精简后重试。');
+      if(owner!==settingsWindow)return null;
+      let text;
+      try{
+        const {TextDecoder}=require('node:util');
+        text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/\r\n?/g,'\n');
+      }catch{throw Error('请将人设文件另存为 UTF-8 编码的 TXT。');}
+      checkedPersona(text,{file:true});
+      return text;
+    }finally{importingPersona=false;}
+  },true);
+  let exportingPersona=false;
+  allow('settings:export-persona',async text=>{
+    if(exportingPersona)throw Error('请等待上一次导出完成。');
+    checkedPersona(text,{file:true});
+    const owner=settingsWindow;
+    exportingPersona=true;
+    try{
+      const choice=await dialog.showSaveDialog(owner,{
+        title:'仅导出当前人设到新文件',defaultPath:'Luce-persona.txt',
+        filters:[{name:'UTF-8 纯文本',extensions:['txt']}]
+      });
+      if(choice.canceled||!choice.filePath||owner!==settingsWindow)return false;
+      if(path.extname(choice.filePath).toLowerCase()!=='.txt')throw Error('请选择 .txt 文件名。');
+      try{
+        await fs.writeFile(choice.filePath,text,{encoding:'utf8',flag:'wx',mode:0o600});
+      }catch(err){
+        if(err.code==='EEXIST')throw Error('文件已存在，请换一个新文件名。');
+        throw Error('人设导出失败，请检查保存位置和写入权限。');
+      }
+      return true;
+    }finally{exportingPersona=false;}
+  },true);
   allow('settings:get',publicConfig,true);
   allow('settings:close',(quit)=>{
     settingsWindow.destroy();
@@ -242,11 +305,22 @@ function register(){
     picking=true;
     try{
       const selection=await dialog.showOpenDialog(window,{
-        title:'选择要交给 Luce 的图片或文本',
+        title:'选择图片、文本或一份 Word 文档',
         properties:['openFile','multiSelections'],
-        filters:[{name:'图片与 UTF-8 文本',extensions}]
+        filters:[{name:'图片、UTF-8 文本及 DOCX',extensions:[...extensions,'docx']}]
       });
       if(selection.canceled)return null;
+      if(selection.filePaths.some(file=>path.extname(file).toLowerCase()==='.docx')){
+        staged=null;
+        const [file]=selection.filePaths;
+        if(selection.filePaths.length!==1 || /^(?:\\\\|\/\/)/.test(file))throw Error('请选择一份本机 DOCX 文件。');
+        const bytes=await readBoundedFile(file,'Word 文档',2*1024*1024);
+        const reader=app.isPackaged?path.join(process.resourcesPath,'docx'):path.join(__dirname,'../experiments/docx-node');
+        const {text,hasTable}=await require(reader).previewDetails(bytes);
+        const name='Word 正文',size=Buffer.byteLength(text);
+        staged={id:randomUUID(),docx:true,files:[{kind:'text',name,size,text}]};
+        return {id:staged.id,docx:true,hasTable,documentText:text,files:[{kind:'text',name,size}],endpoint:endpoint(settings),model:settings.model};
+      }
       const files=await readSelectedFiles(selection.filePaths);
       staged={id:randomUUID(),files};
       return {id:staged.id,endpoint:endpoint(settings),model:settings.model,
@@ -259,12 +333,14 @@ function register(){
   });
   allow('luce:chat',async (message,id,options={})=>{
     if(pending||saving||picking)throw new Error('请等当前操作完成。');
+    checkedPersona(settings.persona);
     if(typeof message!=='string'||!message.trim()||message.length>6000)throw new Error('消息必须为 1 至 6000 字符。');
     if(id!==undefined && (typeof id!=='string'||staged?.id!==id))throw new Error('附件选择已失效，请重新选择。');
     const attachments=id===undefined?[]:[...staged.files];
     const controller=new AbortController();chatAbort=controller;
     pending=true;
     try{
+      if(id!==undefined && staged?.docx && options.memoryId)throw Error('发送 Word 正文时请取消本轮记忆。');
       if(options.memoryId){
         const data=await memories.read();
         const entry=data.enabled&&data.items.find(item=>item.id===options.memoryId);
@@ -277,7 +353,7 @@ function register(){
         const result=await dialog.showMessageBox(window,{
           type:'question',buttons:['发送','取消'],defaultId:1,cancelId:1,noLink:true,
           title:'发送 Luce 附件',message:'将以下附件发送到当前模型？',
-          signal:controller.signal,detail:[endpoint(settings),settings.model,...attachments.map(file=>'• '+file.name+(file.name==='本轮选用的记忆'?'：'+file.text:''))].join('\n')
+          signal:controller.signal,detail:[endpoint(settings),settings.model,...attachments.map(file=>'• '+file.name+((file.name==='本轮选用的记忆'||(id!==undefined&&staged?.docx))?'：'+file.text:''))].join('\n')
         });
         controller.signal.throwIfAborted();
         if(result.response!==0){showState('idle');return {cancelled:true};}

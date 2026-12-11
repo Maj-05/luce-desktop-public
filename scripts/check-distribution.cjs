@@ -30,6 +30,10 @@ async function check(resources) {
   const allowed = new Set(['app.asar','app.asar.unpacked/src/native/LuceRegion.cs','app.asar.unpacked/src/core/pet-png.cjs',
     'default_app.asar','elevate.exe','licenses/NSIS-COPYING.txt','licenses/electron-LICENSE.txt','licenses/image-size-LICENSE.txt',
     'pdf/worker.cjs','pdf/pdfium.wasm','pdf/licenses/LICENSE','pdf/licenses/LICENSE.pdfium']);
+  for(const [name,source] of require('./docx-resources.cjs').inventory()){
+    allowed.add(name);
+    assert.equal(hashes(fs.readFileSync(path.join(resources,name))),hashes(fs.readFileSync(source)),name);
+  }
   for (const file of files(resources)) {
     const relative = path.relative(resources,file).split(path.sep).join('/');
     assert.ok(allowed.has(relative),'Unexpected resource: '+relative);

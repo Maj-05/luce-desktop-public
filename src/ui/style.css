@@ -20,3 +20,5 @@ main{display:flex;gap:4px;height:100vh;padding:4px}.pet{width:228px;flex:0 0 228
 #pdf-pages p { margin: 0 0 6px; overflow-wrap: anywhere; }
 #pdf-range input { width: 4em; }
 #pdf-preview { max-height: 9em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+
+.copy-reply{display:block;margin-top:6px;padding:2px 7px;font-size:12px}

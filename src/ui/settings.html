@@ -70,12 +70,18 @@
           <h2 id="persona-heading">Luce 人设</h2>
           <fieldset id="persona-fields" disabled>
             <label for="persona">称呼、语气和回复偏好</label>
-            <textarea id="persona" rows="6" maxlength="6000" spellcheck="false"></textarea>
+            <textarea id="persona" rows="6" aria-describedby="persona-count persona-rule" spellcheck="false"></textarea>
+            <div id="persona-count" class="status" role="status"></div>
+            <small id="persona-rule">按 UTF-16 计数。常用汉字和换行各占 1，🌙 占 2，组合表情可能更多。</small>
+            <button type="button" class="secondary" id="export-persona">仅导出人设为 TXT</button>
+            <button type="button" class="secondary" id="import-persona">从 TXT 导入</button>
+            <small>导出包含当前草稿。导入支持 UTF-8 TXT，最多 24 KiB。</small>
+            <div class="status" role="status" id="persona-status"></div>
           </fieldset>
         </section>
         <section class="card" aria-labelledby="skin-heading">
           <h2 id="skin-heading">自绘桌宠</h2>
-          <p>保存空白模板，在左上格画一帧就能用。每格 192 × 208 像素，脚底请对齐同一高度。导出静态 8 位 RGBA 透明 PNG，最大 8 MiB。</p>
+          <p>保存空白模板，用绘图软件打开，在左上格画一帧就能用。完整画布 1536 × 2288 像素（8 列 × 11 行），每格 192 × 208 像素，脚底请对齐同一高度。导出静态、非交错的 8 位 RGBA 透明 PNG，最大 8 MiB。</p>
           <details><summary>查看各行画法</summary><p>从上到下为待机 6、右跑 8、左跑 8、挥手 4、跳跃 5、失败 8、等待 6、处理中 6、待审核 6。数字为各行可用列数。最后两行共 16 个注视方向，从正上方顺时针排列。空动作使用待机。</p></details>
           <button type="button" id="skin-template">保存空白模板</button>
           <button type="button" id="skin-pick">选择本机 PNG</button>
@@ -114,6 +120,15 @@
     </div>
   </footer>
 </form>
+<dialog id="persona-dialog" aria-labelledby="persona-title" aria-describedby="persona-note">
+  <h2 id="persona-title">预览人设</h2>
+  <p id="persona-note">确认后将替换编辑框里的草稿。点击「保存设置」后才会生效。</p>
+  <textarea id="persona-preview" aria-label="待导入的人设" rows="8" spellcheck="false" readonly></textarea>
+  <div class="buttons">
+    <button type="button" id="persona-cancel" class="secondary" autofocus>取消</button>
+    <button type="button" id="persona-apply" class="primary">替换人设草稿</button>
+  </div>
+</dialog>
 <dialog id="discard-dialog" aria-labelledby="discard-title" aria-describedby="discard-note">
   <h2 id="discard-title">放弃未保存的更改？</h2>
   <p id="discard-note">关闭设置窗口后，这次编辑的内容会丢失。</p>

@@ -61,7 +61,7 @@ function pastedImage(bytes,nativeImage){
   throw Error('粘贴图片为空白。');
 }
 
-async function readBoundedFile(filePath,name,limit) {
+async function readBoundedFile(filePath,name,limit,limitMessage='超过单个文件或本轮附件的大小上限。') {
   let bytes;
   try {
     if (!(await lstat(filePath)).isFile()) throw new Error('Not a regular file');
@@ -86,7 +86,7 @@ async function readBoundedFile(filePath,name,limit) {
   } catch {
     throw new Error(name + '：无法读取，请重新选择普通文件。');
   }
-  if (!bytes) throw new Error(name + '：超过单个文件或本轮附件的大小上限。');
+  if (!bytes) throw new Error(name + '：' + limitMessage);
   if (!bytes.length) throw new Error(name + '：文件为空。');
   return bytes;
 }

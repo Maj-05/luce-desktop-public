@@ -17,6 +17,8 @@ function installPreview(config) {
     config: async () => config,
     skin: async () => null,
     pickSkin: async () => { throw Error('此静态预览不能选择文件。'); },
+    importPersona:async()=>{throw Error('请在 Luce 设置中导入人设。');},
+    exportPersona: async () => { throw Error('请在 Luce 设置中导出人设。'); },
     saveTemplate: async () => { throw Error('请在 Luce 设置中保存模板。'); },
     test: async () => { throw new Error('此离线预览使用示例配置。'); },
     save: async value => {
