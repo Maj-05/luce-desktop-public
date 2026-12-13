@@ -3,7 +3,7 @@ const {DEFAULT_SHORTCUT,normalizeShortcut}=require('./chat-shortcut.cjs');
 const DEFAULT = {
   protocol: 'demo', baseUrl: 'https://api.openai.com/v1', model: '',
   persona: '你叫 Luce，是一位自然、直接、带点俏皮的桌面助手。默认用简体中文，先回答重点。不编造工具结果。遇到需要用户同意的操作，尊重其决定。',
-  tools: false, alwaysOnTop: true, followCursor: true, shortcutEnabled: false, chatShortcut: DEFAULT_SHORTCUT
+  chatFontSize: 14, sendKey: 'enter', tools: false, alwaysOnTop: true, followCursor: true, reduceMotion: false, rememberPosition: false, shortcutEnabled: false, chatShortcut: DEFAULT_SHORTCUT
 };
 const protocols = ['demo','chat','responses','anthropic','json'];
 const {checkedUrl,endpoint} = require('../ui/destination.js');
@@ -28,7 +28,9 @@ function normalize(value,{loading=false}={}) {
   // Keep legacy text editable even if it fails today's save checks.
   const persona=String(value.persona ?? '').replace(/\r\n?/g,'\n');
   if(!loading)checkedPersona(persona);
-  return { shortcutEnabled,chatShortcut,protocol,baseUrl,model,persona,tools:value.tools === true,alwaysOnTop:value.alwaysOnTop !== false,followCursor:value.followCursor !== false };
+  const sendKey=value.sendKey==='ctrl-enter'?'ctrl-enter':DEFAULT.sendKey;
+  const chatFontSize=[12,14,18].includes(value.chatFontSize)?value.chatFontSize:DEFAULT.chatFontSize;
+  return { chatFontSize,sendKey,shortcutEnabled,chatShortcut,protocol,baseUrl,model,persona,tools:value.tools === true,alwaysOnTop:value.alwaysOnTop !== false,followCursor:value.followCursor !== false,reduceMotion:value.reduceMotion === true,rememberPosition:value.rememberPosition === true };
 }
 function binding(s) { return s.protocol === 'demo' ? 'demo' : s.protocol + ':' + endpoint(s); }
 function draftKey(value, next, current, currentKey) {

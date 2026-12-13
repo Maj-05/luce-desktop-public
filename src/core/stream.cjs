@@ -1,6 +1,7 @@
 'use strict';
 // Event-stream framing is independent of network and UTF-8 chunk boundaries.
-async function consumeStream(response,protocol,onDelta,signal){
+async function consumeStream(response,protocol,onDelta,signal,onPlainComplete){
+  let plain=true;
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
   let buffer='',data=[],text='',bytes=0,finished=false,validStop=false;
   function event(){
@@ -17,10 +18,15 @@ async function consumeStream(response,protocol,onDelta,signal){
       if(choice?.finish_reason){if(choice.finish_reason!=='stop')throw new Error('模型未完成回复。');validStop=true;}
       delta=choice?.delta?.content;
     }else if(protocol==='responses'){
+      const ordinary=item=>item?.type==='reasoning'||(item?.type==='message'&&item.status!=='incomplete');
+      if(value.item&&!ordinary(value.item))plain=false;
+      const output=value.response?.output;
+      if(output&&(!Array.isArray(output)||!output.every(ordinary)))plain=false;
       if(value.item?.type==='function_call')throw new Error('本轮不接受流式工具调用。');
       if(value.type==='response.completed')finished=value.response?.status==='completed';
       if(['response.output_text.delta','response.refusal.delta'].includes(value.type))delta=value.delta;
     }else{
+      if(value.content_block&&!['text','thinking','redacted_thinking'].includes(value.content_block.type))plain=false;
       if(value.content_block?.type==='tool_use')throw new Error('本轮不接受流式工具调用。');
       if(value.type==='message_delta')validStop=['end_turn','stop_sequence'].includes(value.delta?.stop_reason);
       if(value.type==='message_stop')finished=validStop;
@@ -44,6 +50,7 @@ async function consumeStream(response,protocol,onDelta,signal){
       }
     }
     if(!finished||!text)throw new Error('回复流提前结束。');
+    if(plain)onPlainComplete?.();
     return text;
   }finally{await reader.cancel().catch(()=>{});}
 }

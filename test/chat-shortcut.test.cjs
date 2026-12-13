@@ -18,6 +18,7 @@ test('reservation, conflict, disk failure, disabling and restart preserve the in
   const callbacks = new Map();
   const blocked = 'Alt+Shift+K';
   const registry = {
+    isRegistered:key=>callbacks.has(key),
     register(key, fn) {
       if(key === blocked || callbacks.has(key)) return false;
       callbacks.set(key, fn); return true;

@@ -37,6 +37,7 @@ function petStore(dir){
   return {
     async load(){try{current=await inspect(file);}catch{current=null;}},
     current:()=>view(current),
+    appliedPng:()=>current?Buffer.from(current.bytes):null,
     discard(){draft=null;},
     stage(p){draft={...p,id:randomUUID()};return {...view(p),id:draft.id};},
     async apply(id){

@@ -32,16 +32,16 @@ function hasImageSignature(bytes, type) {
 function pasteDimensions(mediaType, bytes) {
   const type={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mediaType];
   if(!type || !(bytes instanceof Uint8Array) || !bytes.length || bytes.length>MAX_IMAGE_BYTES) {
-    throw Error('每次可粘贴一张 4 MiB 以内的 PNG、JPEG 或 WebP 图片。');
+    throw Error('每次可添加一张 4 MiB 以内的 PNG、JPEG 或 WebP 图片。');
   }
   const buffer=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   let info;
   if(hasImageSignature(buffer,mediaType)){
     try { info=imageSize(buffer); } catch { /* Report the same format error below. */ }
   }
-  if(info?.type!==type)throw Error('粘贴图片损坏或格式不符。');
+  if(info?.type!==type)throw Error('图片损坏或格式不符。');
   const {width,height}=info;
-  if(!width||!height||width*height>4000000)throw Error('粘贴图片最多 400 万像素。');
+  if(!width||!height||width*height>4000000)throw Error('图片最多 400 万像素。');
   return {width,height};
 }
 
@@ -50,15 +50,15 @@ function pastedImage(bytes,nativeImage){
   const buffer=Buffer.from(bytes);
   const image=nativeImage.createFromBuffer(buffer);
   const size=image.getSize();
-  if(image.isEmpty()||size.width!==width||size.height!==height)throw Error('粘贴图片解码失败。');
+  if(image.isEmpty()||size.width!==width||size.height!==height)throw Error('图片解码失败。');
   const pixels=image.toBitmap();
-  if(pixels.length!==width*height*4)throw Error('粘贴图片像素数据无效。');
+  if(pixels.length!==width*height*4)throw Error('图片像素数据无效。');
   for(let i=0;i<pixels.length;i+=4){
     if(pixels[i+3] && !(pixels[i]===255 && pixels[i+1]===255 && pixels[i+2]===255 && pixels[i+3]===255)){
-      return {name:'粘贴图片.png',kind:'image',mediaType:'image/png',size:buffer.length,data:buffer.toString('base64')};
+      return {name:'本轮图片.png',kind:'image',mediaType:'image/png',size:buffer.length,data:buffer.toString('base64')};
     }
   }
-  throw Error('粘贴图片为空白。');
+  throw Error('图片为空白。');
 }
 
 async function readBoundedFile(filePath,name,limit,limitMessage='超过单个文件或本轮附件的大小上限。') {

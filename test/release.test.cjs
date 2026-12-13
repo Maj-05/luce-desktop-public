@@ -20,6 +20,13 @@ test('native protocols decode bytewise UTF-8, CRLF, require valid completion',as
     let visible='';
     assert.equal(await consumeStream(stream(events),protocol,t=>{visible+=t;}),'你好');
     assert.equal(visible,'你好');
+    let eligible=false;
+    await consumeStream(stream(events),protocol,()=>{},undefined,()=>{eligible=true;});
+    assert.equal(eligible,true);
+    if(protocol!=='chat'){
+      const extra=protocol==='responses'?{item:{type:'web_search_call'}}:{content_block:{type:'server_tool_use'}};
+      await consumeStream(stream([extra,...events]),protocol,()=>{},undefined,()=>assert.fail('tool turn exported'));
+    }
     await assert.rejects(consumeStream(stream(events.slice(0,1)),protocol,()=>{}),/提前结束/);
   }
   await assert.rejects(consumeStream(stream([{choices:[{delta:{tool_calls:[{}]}}]}]),'chat',()=>{}),/工具/);

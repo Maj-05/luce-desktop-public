@@ -19,5 +19,17 @@
     return base + (base.endsWith(suffix) ? '' : suffix);
   }
   if (typeof module === 'object' && module.exports) module.exports = {checkedUrl, endpoint};
-  else window.luceEndpoint = endpoint;
+  else {
+    window.luceEndpoint = endpoint;
+    window.luceConnectionLabel = ({protocol,baseUrl,model}) => {
+      if (protocol === 'demo') return '离线演示';
+      let host;
+      try { host = new URL(checkedUrl(baseUrl)).hostname; }
+      catch { return '请检查连接设置'; }
+      const mode = local.has(host) ? '本机接口' : '远程 API';
+      // Keep the mode visible first. Only append ordinary model identifiers.
+      return typeof model === 'string' && /^[\p{L}\p{N}._/-]+(?::[\p{L}\p{N}._-]+)?$/u.test(model)
+        ? mode + ' · ' + model : mode;
+    };
+  }
 })();

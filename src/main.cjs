@@ -59,16 +59,55 @@ async function decrypt(value){
   // The async contract requests a second read after a storage-key rotation.
   return decoded.shouldReEncrypt?(await read()).result:decoded.result;
 }
+let positionStore,positionWarning='';
+function updatePosition(){
+  try{
+    if(settings.rememberPosition)positionStore.remember(window);
+    else positionStore.clear();
+    positionWarning='';
+  }catch{
+    positionWarning=settings.rememberPosition?'设置已保存，但未能记录位置。请检查本机写入权限。':'位置记忆已关闭，但未能删除本机坐标文件。请检查写入权限。';
+  }
+}
+// Kept outside model settings and the pet window's public configuration.
+let pausedPersona=null, previousPersona=null, hasSavedSettings=false, settingsRecovery=false;
 async function load(){
   try{
     const data=JSON.parse(await fs.readFile(path.join(directory(),'settings.json'),'utf8'));
-    settings=normalize(data.settings,{loading:true});
-    if(data.secret?.binding===binding(settings)&&typeof data.secret.data==='string'&&secure()){
+    const old=data.settings;
+    try{
+      if(old?.protocol!=='demo'&&(typeof old?.model!=='string'||typeof old?.baseUrl!=='string'))
+        throw Error('连接字段无效');
+      settings=normalize(old,{loading:true});
+    }catch{
+      // Salvage local preferences only. Never reuse an invalid endpoint or its secret.
+      settingsRecovery=true;
+      settings=normalize({...DEFAULT,alwaysOnTop:old?.alwaysOnTop,followCursor:old?.followCursor,
+        reduceMotion:old?.reduceMotion,rememberPosition:old?.rememberPosition,sendKey:old?.sendKey,chatFontSize:old?.chatFontSize,
+        persona:typeof old?.persona==='string'?old.persona:DEFAULT.persona},{loading:true});
+    }
+    hasSavedSettings=true;
+    if(typeof data.previousPersona==='string'){
+      try{previousPersona=checkedPersona(data.previousPersona);}
+      catch{/* Ignore a damaged backup without discarding active settings. */}
+    }
+    // Check the original length before CRLF conversion. Never activate an old suffix.
+    const raw=typeof old?.persona==='string'?old.persona:settings.persona;
+    try{checkedPersona(raw);}
+    catch{
+      pausedPersona=raw;
+      settings.persona='';
+    }
+    if(!settingsRecovery&&data.secret?.binding===binding(settings)&&typeof data.secret.data==='string'&&secure()){
       try{key=await decrypt(data.secret.data);persisted=data.secret;}catch{/* require re-entry */}
     }
-  }catch{/* use defaults on first run / invalid local settings */}
+  }catch(err){
+    settingsRecovery=err.code!=='ENOENT';
+    settings={...DEFAULT};
+  }
 }
-function publicConfig(){return {personaLimit:PERSONA_LIMIT,settings:{...settings},shortcutWarning,hasKey:Boolean(key),savedKey:Boolean(persisted),secureStorage:secure()};}
+let targetRevision=0;
+function publicConfig(){return {activeShortcut:shortcut.active,settingsRecovery,appVersion:require('../package.json').version,targetRevision,personaPaused:pausedPersona!==null,personaLimit:PERSONA_LIMIT,settings:{...settings},shortcutWarning,hasKey:Boolean(key),savedKey:Boolean(persisted),secureStorage:secure()};}
 function allow(channel,fn,fromSettings=false){
   ipcMain.handle(channel,async(event,...args)=>{
     const target=fromSettings?settingsWindow:window;
@@ -80,6 +119,31 @@ function allow(channel,fn,fromSettings=false){
 function showState(state){if(window&&!window.isDestroyed()) window.webContents.send('luce:state',state);}
 let skins;
 function register(){
+  // The renderer supplies only IDs for pairs still on screen, never arbitrary file contents.
+  const plainTurns=new Map();
+  allow('luce:export-chat',async ids=>{
+    if(pending||saving||picking)throw Error('请等当前操作完成。');
+    if(!Array.isArray(ids)||!ids.length||ids.length>30||new Set(ids).size!==ids.length||
+       !ids.every(id=>plainTurns.has(id)))throw Error('没有可导出的完整普通问答。');
+    const owner=window;
+    picking=true;
+    try{
+      const choice=await dialog.showSaveDialog(owner,{
+        title:'仅导出当前完整普通问答（跳过附件、记忆、工具和未确认完成的回复）',
+        defaultPath:'Luce-chat.txt',filters:[{name:'UTF-8 纯文本',extensions:['txt']}]
+      });
+      if(choice.canceled||!choice.filePath||owner!==window)return false;
+      if(path.extname(choice.filePath).toLowerCase()!=='.txt')throw Error('请选择 .txt 文件名。');
+      const text=ids.map(id=>plainTurns.get(id)).join('\n\n')+'\n';
+      try{
+        await fs.writeFile(choice.filePath,text,{encoding:'utf8',flag:'wx',mode:0o600});
+      }catch(err){
+        if(err.code==='EEXIST')throw Error('文件已存在，请换一个新文件名。');
+        throw Error('聊天导出失败，请检查保存位置。');
+      }
+      return true;
+    }finally{picking=false;}
+  });
   let skinBusy=false;
   const publishSkin=()=>window?.webContents.send('luce:skin-changed',skins.current());
   function skinAction(fn){
@@ -104,6 +168,23 @@ function register(){
   }),true);
   allow('settings:skin-apply',skinAction(async(_owner,id)=>{await skins.apply(id);publishSkin();}),true);
   allow('settings:skin-restore',skinAction(async()=>{await skins.restore();publishSkin();}),true);
+  allow('settings:skin-backup',skinAction(async owner=>{
+    const bytes=skins.appliedPng();
+    if(!bytes)throw Error('请先应用自绘桌宠。');
+    const pick=await dialog.showSaveDialog(owner,{
+      title:'备份已应用的自绘桌宠（不含待应用预览）',
+      defaultPath:'my-pet.png',filters:[{name:'PNG 图集',extensions:['png']}]
+    });
+    if(pick.canceled||!pick.filePath||owner!==settingsWindow)return false;
+    if(path.extname(pick.filePath).toLowerCase()!=='.png'||/^(?:\\\\|\/\/)/.test(pick.filePath))
+      throw Error('请选择本机的 .png 文件名。');
+    try{await fs.writeFile(pick.filePath,bytes,{flag:'wx',mode:0o600});}
+    catch(err){
+      if(err.code==='EEXIST')throw Error('文件已存在，请换一个新文件名。');
+      throw Error('备份失败，请检查保存位置。');
+    }
+    return true;
+  }),true);
   allow('settings:skin-template',skinAction(async owner=>{
     const pick=await dialog.showSaveDialog(owner,{title:'保存透明空白模板',defaultPath:'pet-template.png',filters:[{name:'PNG',extensions:['png']}]});
     if(pick.canceled||!pick.filePath||owner!==settingsWindow)return false;
@@ -204,14 +285,14 @@ function register(){
     }finally{importingPersona=false;}
   },true);
   let exportingPersona=false;
-  allow('settings:export-persona',async text=>{
+  async function writePersona(text,backup=false){
     if(exportingPersona)throw Error('请等待上一次导出完成。');
-    checkedPersona(text,{file:true});
+    if(!backup)checkedPersona(text,{file:true});
     const owner=settingsWindow;
     exportingPersona=true;
     try{
       const choice=await dialog.showSaveDialog(owner,{
-        title:'仅导出当前人设到新文件',defaultPath:'Luce-persona.txt',
+        title:backup?'备份本机旧人设原文':'仅导出当前人设到新文件',defaultPath:backup?'Luce-persona-backup.txt':'Luce-persona.txt',
         filters:[{name:'UTF-8 纯文本',extensions:['txt']}]
       });
       if(choice.canceled||!choice.filePath||owner!==settingsWindow)return false;
@@ -224,22 +305,27 @@ function register(){
       }
       return true;
     }finally{exportingPersona=false;}
+  }
+  allow('settings:export-persona',text=>writePersona(text),true);
+  allow('settings:backup-persona',()=>{
+    if(pausedPersona===null||!pausedPersona.isWellFormed())throw Error('无法将旧人设无损保存为 UTF-8。');
+    return writePersona(pausedPersona,true);
   },true);
-  allow('settings:get',publicConfig,true);
+  allow('settings:get',()=>({...publicConfig(),pausedPersona,previousPersona}),true);
   allow('settings:close',(quit)=>{
     settingsWindow.destroy();
     if(quit===true)app.quit();
   },true);
   allow('settings:test',async v=>{
     if(probe)throw new Error('连接测试正在进行。');
-    const next=normalize({...v,shortcutEnabled:false});
+    const next=normalize({...v,persona:'',shortcutEnabled:false});
     if(next.protocol==='demo')return {offline:true};
     const proposed=draftKey(v,next,settings,key);
     const controller=new AbortController();
     probe=controller;
     try{
       await ask({settings:{...next,persona:'',tools:false},key:proposed,
-        history:[{role:'user',content:'Reply with OK.'}],signal:controller.signal});
+        probe:true,history:[{role:'user',content:'Reply with OK.'}],signal:controller.signal});
       return {offline:false};
     }finally{if(probe===controller)probe=null;}
   },true);
@@ -253,17 +339,39 @@ function register(){
       const secret=v.remember===true&&proposed&&secure()?{binding:binding(next),data:await encrypt(proposed)}:null;
       const file=path.join(directory(),'settings.json');
       await fs.mkdir(directory(),{recursive:true});
-      await shortcut.apply(next,async()=>{
-        await fs.writeFile(file+'.next',JSON.stringify({settings:next,secret}),{mode:0o600});
-        await fs.rename(file+'.next',file);
-      });
+      // Leave the original on disk until a nonempty replacement is saved.
+      if(pausedPersona!==null&&!next.persona.trim())next.persona='';
+      const stored=pausedPersona!==null&&!next.persona?{...next,persona:pausedPersona}:next;
+      // Rotate only on a real edit. An empty string is a valid prior version.
+      const rotate=hasSavedSettings&&pausedPersona===null&&next.persona!==settings.persona;
+      const previous=v.deletePreviousPersona===true?null:rotate?settings.persona:previousPersona;
+      const record={settings:stored,secret};
+      if(previous!==null)record.previousPersona=previous;
+      try{
+        await shortcut.apply(next,async()=>{
+          await fs.writeFile(file+'.next',JSON.stringify(record),{mode:0o600});
+          await fs.rename(file+'.next',file);
+        });
+      }catch(err){
+        if(err.code==='SHORTCUT_CONFLICT' && settings.shortcutEnabled && !shortcut.active){
+          shortcutWarning=err.message;
+          window?.webContents.send('luce:config-changed',publicConfig());
+        }
+        throw err;
+      }
+      settingsRecovery=false;
       shortcutWarning='';
+      previousPersona=previous;
+      hasSavedSettings=true;
+      if(next.persona)pausedPersona=null;
+      const positionChanged=next.rememberPosition!==settings.rememberPosition;
       settings=next;key=proposed;persisted=secret;
-      if(changed){conversation=[];staged=null;discardPdf();}
+      if(positionChanged||positionWarning)updatePosition();
+      if(changed){targetRevision++;conversation=[];plainTurns.clear();staged=null;discardPdf();}
       window?.setAlwaysOnTop(next.alwaysOnTop);
       const config={...publicConfig(),clearedChat:changed};
       window?.webContents.send('luce:config-changed',config);
-      return config;
+      return {...config,pausedPersona,previousPersona,positionWarning};
     }finally{saving=false;}
   },true);
   allow('luce:layout',(opened)=>{
@@ -274,13 +382,25 @@ function register(){
   });
   allow('luce:minimize',()=>window.minimize());
   allow('luce:quit',()=>app.quit());
-  allow('luce:reset',()=>{
-    if(pending||saving||picking)throw new Error('请等当前操作完成。');
-    conversation=[];staged=null;discardPdf();return true;
+  allow('luce:reset',async hasVisibleTurns=>{
+    if(pending||saving||picking||pdfDraft)throw new Error('请等当前操作完成。');
+    // Some turns (attachments and interrupted replies) only exist in the renderer.
+    if(hasVisibleTurns===true||conversation.length||staged){
+      picking=true;
+      try{
+        const result=await dialog.showMessageBox(window,{
+          type:'question',title:'Luce',message:'清空当前会话？',
+          detail:'将清除当前会话的消息和临时附件。输入草稿会保留，原文件、记忆和设置不受影响。',
+          buttons:['清空','取消'],defaultId:1,cancelId:1,noLink:true
+        });
+        if(result.response!==0)return false;
+      }finally{picking=false;}
+    }
+    conversation=[];plainTurns.clear();staged=null;discardPdf();return true;
   });
   function pasteTarget(){
-    if(pending||saving||picking||pdfDraft)throw Error('请等当前操作完成后再粘贴。');
-    if(staged)throw Error('已选有附件。请先移除，再粘贴图片。');
+    if(pending||saving||picking||pdfDraft)throw Error('请等当前操作完成后再添加图片。');
+    if(staged)throw Error('已选有附件。请先移除，再添加图片。');
     if(!supportsAttachments(settings.protocol))throw Error(unsupported);
     return JSON.stringify([binding(settings),settings.model]);
   }
@@ -290,7 +410,7 @@ function register(){
     return target;
   });
   allow('luce:stage-paste',(bytes,target)=>{
-    if(target!==pasteTarget())throw Error('目标 API 或模型已变更，请重新粘贴。');
+    if(target!==pasteTarget())throw Error('目标 API 或模型已变更，请重新添加图片。');
     const file=pastedImage(bytes,nativeImage);
     staged={id:randomUUID(),files:[file],pasted:true};
     return {id:staged.id,files:[{kind:file.kind,name:file.name,size:file.size}],
@@ -322,8 +442,17 @@ function register(){
         return {id:staged.id,docx:true,hasTable,documentText:text,files:[{kind:'text',name,size}],endpoint:endpoint(settings),model:settings.model};
       }
       const files=await readSelectedFiles(selection.filePaths);
-      staged={id:randomUUID(),files};
-      return {id:staged.id,endpoint:endpoint(settings),model:settings.model,
+      const result={id:randomUUID(),endpoint:endpoint(settings),model:settings.model};
+      if(files.length===1&&files[0].kind==='image'){
+        const {mediaType,data}=files[0];
+        // Keep existing file eligibility separate from the stricter inline preview limit.
+        try{
+          pasteDimensions(mediaType,Buffer.from(data,'base64'));
+          result.preview='data:'+mediaType+';base64,'+data;
+        }catch{result.previewUnavailable=true;}
+      }
+      staged={id:result.id,files};
+      return {...result,
         files:files.map(({name,size,kind})=>({name,size,kind}))};
     }finally{picking=false;}
   });
@@ -333,6 +462,8 @@ function register(){
   });
   allow('luce:chat',async (message,id,options={})=>{
     if(pending||saving||picking)throw new Error('请等当前操作完成。');
+    if(options.targetRevision!==undefined&&options.targetRevision!==targetRevision)
+      throw Error('发送目标已变，请核对后重新发送。');
     checkedPersona(settings.persona);
     if(typeof message!=='string'||!message.trim()||message.length>6000)throw new Error('消息必须为 1 至 6000 字符。');
     if(id!==undefined && (typeof id!=='string'||staged?.id!==id))throw new Error('附件选择已失效，请重新选择。');
@@ -340,6 +471,16 @@ function register(){
     const controller=new AbortController();chatAbort=controller;
     pending=true;
     try{
+      // The pending lock keeps this one consent bound to this exact request.
+      if(options.retainedDraft===true){
+        const result=await dialog.showMessageBox(window,{
+          type:'question',title:'确认草稿发送目标',message:'发送目标已变，之前的对话不会随这条消息发送。',
+          detail:'要把保留的草稿发送到当前设置的目标吗？取消后可以在设置中核对目标。',
+          buttons:['发送到当前目标','取消'],defaultId:1,cancelId:1,noLink:true,signal:controller.signal
+        });
+        controller.signal.throwIfAborted();
+        if(result.response!==0)return {cancelled:true};
+      }
       if(id!==undefined && staged?.docx && options.memoryId)throw Error('发送 Word 正文时请取消本轮记忆。');
       if(options.memoryId){
         const data=await memories.read();
@@ -371,12 +512,21 @@ function register(){
         showState('running');
         return !controller.signal.aborted&&result.response===0;
       }});
+      let complete=false;
       const text=await ask({settings,key,history,attachments,tools,runTool,signal:controller.signal,
+        onPlainComplete:()=>{complete=true;},
         onDelta:delta=>{if(!controller.signal.aborted)window?.webContents.send('luce:delta',delta);}});
       controller.signal.throwIfAborted();
       // Replies may quote attachments, so exclude the entire turn from future requests.
       if(!attachments.length)conversation=[...history,{role:'assistant',content:text}];
-      showState('waving'); return {text};
+      showState('waving');
+      if(complete&&!attachments.length&&message.isWellFormed()&&text.isWellFormed()){
+        const exportId=randomUUID();
+        plainTurns.set(exportId,'我：'+message.trim()+'\nLuce：'+text);
+        if(plainTurns.size>30)plainTurns.delete(plainTurns.keys().next().value);
+        return {text,exportId};
+      }
+      return {text};
     }catch(e){if(controller.signal.aborted){if(staged?.id===id)staged=null;showState('idle');return {stopped:true};}showState('failed');throw e;}
     finally{chatAbort=null;pending=false;}
   });
@@ -393,6 +543,7 @@ function focus(w){
 function openSettings(){
   if(settingsWindow){
     focus(settingsWindow);
+    if(settingsRecovery)settingsWindow.webContents.send('settings:focus-connection');
     return;
   }
   const area=screen.getPrimaryDisplay().workArea;
@@ -417,14 +568,21 @@ function openSettings(){
   });
   w.loadFile(settingsPage);
 }
-function open(){
+async function open(){
+  const size={width:236,height:276};
+  positionStore=require('./core/pet-position.cjs').petPosition(directory());
+  const saved=settings.rememberPosition?await positionStore.restore(screen,size):null;
   const area=screen.getPrimaryDisplay().workArea;
   window=new BrowserWindow({
-    x:area.x+Math.max(0,area.width-260),y:area.y+Math.max(0,area.height-296),width:236,height:276,
+    ...size,...(saved||{x:area.x+Math.max(0,area.width-260),y:area.y+Math.max(0,area.height-296)}),
     transparent:true,backgroundColor:'#00000000',frame:false,alwaysOnTop:settings.alwaysOnTop,resizable:false,hasShadow:false,show:false,
     title:'Luce',webPreferences:preferences('preload.cjs')
   });
   restrict(window);
+  require('./core/display-recovery.cjs').watchPetDisplays(window,screen,{
+    platform:process.platform,
+    onDragEnd(){if(settings.rememberPosition)updatePosition();}
+  });
   window.once('ready-to-show',()=>settingsWindow?window.showInactive():window.show());
   window.on('closed',()=>{chatAbort?.abort();captureAbort?.abort();discardPdf();clearInterval(ticker);window=null;});
   window.webContents.once('did-finish-load',()=>{
@@ -433,7 +591,7 @@ function open(){
   });
   window.loadFile(page);
   ticker=setInterval(()=>{
-    if(!settings.followCursor||!window||!window.isVisible()||window.isMinimized())return;
+    if(settings.reduceMotion||!settings.followCursor||!window||!window.isVisible()||window.isMinimized())return;
     const b=window.getContentBounds(), p=screen.getCursorScreenPoint();
     const x=p.x-(b.x+118),y=p.y-(b.y+125);
     const n=Math.hypot(x,y)<38?-1:Math.round((Math.atan2(x,-y)*180/Math.PI+360)/22.5)%16;
@@ -462,7 +620,7 @@ else{
     try{await shortcut.apply(settings);}
     catch(err){shortcutWarning=err.message;}
     skins=petStore(directory());await skins.load();
-    register();open();
+    register();await open();
     if(openSettingsAtStartup)openSettings();
   });
 }

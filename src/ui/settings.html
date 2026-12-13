@@ -15,20 +15,30 @@
   <div class="avatar" aria-hidden="true"></div>
   <div><h1>Luce 设置</h1><p>连接自己的模型，或先用离线演示。</p></div>
 </header>
+<nav class="quick-nav" aria-label="设置快速导航">
+  <button class="secondary" type="button" id="jump-preset" aria-controls="preset" disabled>模型连接</button>
+  <button class="secondary" type="button" id="jump-persona" aria-controls="persona" disabled>人设</button>
+  <button class="secondary" type="button" id="jump-skin-heading" aria-controls="skin-heading" disabled>自绘桌宠</button>
+  <button class="secondary" type="button" id="jump-reduce-motion" aria-controls="reduce-motion" disabled>减少动画</button>
+  <button class="secondary" type="button" id="jump-send-key" aria-controls="send-key" disabled>发送键</button>
+</nav>
 <form id="settings-form" novalidate>
   <div class="scroll">
     <div class="settings-grid">
       <section class="card" aria-labelledby="connection-heading">
         <h2 id="connection-heading">模型连接</h2>
+        <p id="recovery-note" role="status" hidden>旧设置读取失败，聊天暂时离线。旧文件尚未改写。请重新选择连接方式，保存设置后才会替换旧文件。</p>
         <fieldset id="connection-fields" disabled>
           <label for="preset">服务商预设</label>
-          <select id="preset">
+          <select id="preset" aria-describedby="preset-help">
+            <option value="recovery" disabled hidden>请选择连接方式</option>
             <option value="offline">离线演示</option>
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic</option>
             <option value="ollama">Ollama（本机）</option>
             <option value="custom">自定义 API</option>
           </select>
+          <small id="preset-help"></small>
           <div id="remote-fields" hidden>
             <div class="field">
               <label for="protocol">API 协议</label>
@@ -58,17 +68,25 @@
             <p id="destination" class="status"></p>
             <div class="test-row">
               <button id="test" type="button" class="secondary" aria-describedby="destination test-note">测试连接</button>
-              <small id="test-note">发送一条固定探测消息，可能计入一次 API 请求。</small>
+              <small id="test-note">发送固定消息，仅测试文字回复，可能计入一次 API 请求。测试后仍需点「保存设置」。</small>
             </div>
             <p id="test-status" class="status" role="status" hidden></p>
+            <div id="diagnostics" hidden>
+              <button type="button" id="copy-summary" class="secondary" aria-describedby="summary-note">复制排障摘要</button>
+              <small id="summary-note" role="status">仅含应用版本、接口协议、连接类别和错误类别。</small>
+            </div>
           </div>
-          <p id="offline-note" class="offline">离线演示可直接聊天和体验桌宠动画。</p>
         </fieldset>
       </section>
       <div class="side">
         <section class="card" aria-labelledby="persona-heading">
           <h2 id="persona-heading">Luce 人设</h2>
           <fieldset id="persona-fields" disabled>
+            <div id="persona-recovery" hidden>
+              <p role="status">旧人设超限或含无效字符，已暂停使用。留空保存其他设置会保留原文。保存新的人设将替换原文，建议先备份。</p>
+              <button type="button" class="secondary" id="persona-backup">备份旧人设原文为 TXT</button>
+              <button type="button" class="secondary" id="persona-recover">预览并编辑旧人设</button>
+            </div>
             <label for="persona">称呼、语气和回复偏好</label>
             <textarea id="persona" rows="6" aria-describedby="persona-count persona-rule" spellcheck="false"></textarea>
             <div id="persona-count" class="status" role="status"></div>
@@ -76,22 +94,27 @@
             <button type="button" class="secondary" id="export-persona">仅导出人设为 TXT</button>
             <button type="button" class="secondary" id="import-persona">从 TXT 导入</button>
             <small>导出包含当前草稿。导入支持 UTF-8 TXT，最多 24 KiB。</small>
+            <small>修改或清空人设并保存时，本机设置文件仅以明文保留一份上一版人设。预览后可恢复到草稿。</small>
+            <button type="button" class="secondary" id="persona-previous" hidden>预览上一版人设</button>
+            <label><input type="checkbox" id="persona-delete-previous"> 本次保存时删除上一版，且不备份被替换的人设</label>
             <div class="status" role="status" id="persona-status"></div>
           </fieldset>
         </section>
         <section class="card" aria-labelledby="skin-heading">
-          <h2 id="skin-heading">自绘桌宠</h2>
+          <h2 id="skin-heading" tabindex="-1">自绘桌宠</h2>
           <p>保存空白模板，用绘图软件打开，在左上格画一帧就能用。完整画布 1536 × 2288 像素（8 列 × 11 行），每格 192 × 208 像素，脚底请对齐同一高度。导出静态、非交错的 8 位 RGBA 透明 PNG，最大 8 MiB。</p>
           <details><summary>查看各行画法</summary><p>从上到下为待机 6、右跑 8、左跑 8、挥手 4、跳跃 5、失败 8、等待 6、处理中 6、待审核 6。数字为各行可用列数。最后两行共 16 个注视方向，从正上方顺时针排列。空动作使用待机。</p></details>
           <button type="button" id="skin-template">保存空白模板</button>
           <button type="button" id="skin-pick">选择本机 PNG</button>
           <div id="skin-preview" hidden>
+            <p id="skin-summary" role="status"></p>
             <label for="skin-action">预览动作</label>
             <select id="skin-action"><option>待机</option><option>右跑</option><option>左跑</option><option>挥手</option><option>跳跃</option><option>失败</option><option>等待</option><option>处理中</option><option>待审核</option><option>注视方向 1–8</option><option>注视方向 9–16</option></select>
             <canvas id="skin-canvas" width="192" height="208" aria-label="桌宠预览"></canvas>
             <p id="skin-frames"></p>
           </div>
           <button type="button" id="skin-apply" disabled>应用此桌宠</button>
+          <button type="button" id="skin-backup" disabled>备份已应用的自绘 PNG</button>
           <button type="button" id="skin-restore" disabled>恢复默认 Luce</button>
           <p id="skin-status" role="status">图片仅在本机使用。关闭设置会放弃尚未应用的预览。</p>
         </section>
@@ -99,7 +122,22 @@
           <h2 id="pet-heading">桌宠与工具</h2>
           <fieldset id="pet-fields" disabled>
             <label class="check"><input id="top" type="checkbox">桌宠始终置顶</label>
+            <label class="check"><input id="remember-position" type="checkbox" aria-describedby="position-hint">记住桌宠位置</label>
+            <small id="position-hint">开启后在本机记录当前位置和拖动结束时的坐标。关闭并保存会清除坐标，下次从主屏右下角启动。</small>
+            <label class="check"><input id="reduce-motion" type="checkbox" aria-describedby="motion-hint">减少动画</label>
+            <small id="motion-hint">保存后暂停待机动画、自动动作和目光跟随。点击和方向键仍有静态姿势反馈。关闭后仍遵循系统的减少动态效果设置。</small>
             <label class="check"><input id="follow" type="checkbox">目光跟随鼠标</label>
+            <label for="chat-font-size">聊天文字大小（消息和输入框）</label>
+            <select id="chat-font-size">
+              <option value="12">小 · 12 px</option>
+              <option value="14" selected>标准 · 14 px</option>
+              <option value="18">大 · 18 px</option>
+            </select>
+            <label for="send-key">聊天发送键</label>
+            <select id="send-key">
+              <option value="enter">Enter 发送，Shift+Enter 换行</option>
+              <option value="ctrl-enter">Ctrl+Enter 发送，Enter 换行</option>
+            </select>
             <label class="check"><input id="shortcut-enabled" type="checkbox">使用全局快捷键唤出聊天</label>
             <label for="chat-shortcut">聊天快捷键</label>
             <input id="chat-shortcut" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Ctrl+Alt+L" aria-describedby="shortcut-hint shortcut-warning">

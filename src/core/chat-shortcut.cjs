@@ -16,15 +16,25 @@ function normalizeShortcut(value) {
 // Keep the previous binding live until the settings file is committed.
 function chatShortcut(registry, openChat) {
   let active = '';
+  function register(key) {
+    try { return registry.register(key, () => { if (active === key) openChat(); }); }
+    catch { return false; }
+  }
+  function stillRegistered(key) {
+    try { return registry.isRegistered(key); }
+    catch { return false; }
+  }
   return {
+    get active() { return active; },
     async apply(settings, persist) {
       const next = settings.shortcutEnabled ? settings.chatShortcut : '';
+      if (next && next === active && !stillRegistered(active)) active = '';
       const reserve = next && next !== active;
-      if (reserve) {
-        let registered = false;
-        try { registered = registry.register(next, () => { if (active === next) openChat(); }); }
-        catch { /* Electron can throw for unavailable platform bindings. */ }
-        if (!registered) throw new Error(conflict);
+      if (reserve && !register(next)) {
+        // Preserve a working binding. If it was lost, only try the saved key.
+        if (active && !stillRegistered(active) && !register(active)) active = '';
+        const status = active ? '原快捷键 '+active+' 仍可用。' : '当前没有可用的聊天快捷键。';
+        throw Object.assign(new Error(conflict+status), {code:'SHORTCUT_CONFLICT'});
       }
       try {
         if (persist) await persist();

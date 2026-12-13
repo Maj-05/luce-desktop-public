@@ -1,6 +1,6 @@
 {
   "name": "luce-desktop",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "An animated Windows desktop companion with your choice of AI API, editable persona, and image and text-file chat.",
   "private": true,
   "main": "src/main.cjs",
