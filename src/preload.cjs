@@ -67,6 +67,9 @@ function onImagePaste(begin,current,accept,report,finish){
 }
 contextBridge.exposeInMainWorld('luce',Object.freeze({
   onImagePaste,
+  buddy:(action,arg)=>ipcRenderer.invoke('luce:buddy',action,arg),
+  archive:(action,id,ids)=>ipcRenderer.invoke('luce:archive',action,id,ids),
+  onNotice:fn=>ipcRenderer.on('luce:notice',(_,text)=>fn(text)),
   config:()=>ipcRenderer.invoke('luce:get'),
   openSettings:()=>ipcRenderer.invoke('luce:open-settings'),
   skin:()=>ipcRenderer.invoke('luce:skin-get'),

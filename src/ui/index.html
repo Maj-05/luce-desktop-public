@@ -6,20 +6,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Luce</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="analysis.css">
 <script src="motion-refined.js" defer></script>
 <script src="pet-motion.js" defer></script>
 <script src="destination.js" defer></script>
 <script src="app.js" defer></script>
+<script src="companion.js" defer></script>
 </head>
 <body>
 <main>
   <section class="pet" aria-label="Luce 桌宠">
-    <header class="bar"><span>✦ LUCE</span><button id="min" aria-label="最小化后可点击任务栏中的 Luce 恢复" title="最小化后可点击任务栏中的 Luce 恢复">−</button><button id="quit" aria-label="退出 Luce">×</button></header>
+    <header class="bar"><span>LUCE / 05</span><button id="min" aria-label="最小化后可点击任务栏中的 Luce 恢复" title="最小化后可点击任务栏中的 Luce 恢复">−</button><button id="quit" aria-label="退出 Luce">×</button></header>
     <button id="sprite" title="点击打招呼" aria-label="和 Luce 打招呼"><canvas id="avatar" width="192" height="208"></canvas></button>
-    <nav><button id="chat-toggle">聊天</button><button id="settings-toggle">设置</button></nav>
+    <div id="pet-toast" role="status" hidden></div><nav><button id="buddy-toggle">陪伴</button><button id="chat-toggle">聊天</button><button id="settings-toggle">设置</button></nav>
   </section>
   <section id="workspace" hidden>
-    <header class="panel-head"><div><h1 id="heading">和 Luce 聊聊</h1></div><button type="button" id="export-chat" title="仅保存仍显示的完整普通问答，跳过附件、记忆、工具和无法确认完成的回复">导出 TXT</button><button id="find-open" type="button" aria-controls="find-bar" aria-expanded="false">查找</button><button id="close" aria-label="收起侧栏">×</button></header>
+    <header class="panel-head"><div><span class="code">01 / CHAT</span><h1 id="heading">和 Luce 聊聊</h1></div><button type="button" id="export-chat" title="仅保存仍显示的完整普通问答，跳过附件、记忆、工具和无法确认完成的回复">导出 TXT</button><button id="find-open" type="button" aria-controls="find-bar" aria-expanded="false">查找</button><button id="close" aria-label="收起侧栏">×</button></header>
     <div id="chat-panel" class="panel">
       <div class="toolbar"><span id="connection" role="status"></span><button id="chat-latest" type="button" aria-controls="messages" hidden>↓ 回到最新</button><button id="reset">清空当前会话</button></div>
       <div id="find-bar" role="search" hidden>
@@ -79,6 +81,37 @@
 <dialog id="image-viewer" aria-label="待发送图片预览">
   <div class="image-controls"><button type="button" id="image-scale">原始尺寸</button><button type="button" id="image-close" autofocus>关闭（Esc）</button></div>
   <div id="image-scroll" tabindex="0" aria-label="图片滚动区域"><img id="image-full" alt="本轮待发送图片" draggable="false"></div>
+</dialog>
+<dialog id="companion" aria-labelledby="buddy-title">
+  <header><h1 id="buddy-title"><span class="code">02 / COMPANION</span>陪伴时光</h1><button id="buddy-close" aria-label="关闭陪伴面板">×</button></header>
+  <p id="buddy-status" role="status">计时和语音在本机运行，退出 Luce 后停止。</p>
+  <section>
+    <h2 id="clock">尚未计时</h2>
+    <button id="focus-start" class="primary">专注 25 分钟</button>
+    <button id="timer-stop" disabled>取消计时</button>
+    <div><input id="reminder" placeholder="提醒内容，如喝水" maxlength="40" aria-label="提醒内容">
+    <input type="number" id="minutes" min="1" max="180" value="5" aria-label="分钟"> 分钟
+    <button id="remind-start">提醒我</button></div>
+  </section>
+  <section>
+    <h2 id="bond">初识</h2>
+    <progress id="bond-meter" max="30" value="0" aria-label="好感进度"></progress>
+    <button id="celebrate" disabled>击掌</button>
+    <small>点击桌宠每分钟最多 +1，完成专注 +5。10 点解锁击掌，30 点成为挚友。</small>
+  </section>
+  <section>
+    <h2>本机语音</h2>
+    <button id="dictate">按住说话</button>
+    <button id="read-aloud">朗读最近回复</button>
+    <button id="voice-stop">停止</button>
+    <small>按住按钮或空格，看到「正在听」后说话，最长 60 秒。只填入草稿。需要 Windows 本地语音包和麦克风权限。</small>
+  </section>
+  <section>
+    <h2>聊天存档</h2>
+    <small>手动加密保存最近 8 轮完整普通问答，排除附件、记忆、工具和草稿。仅在相同接口和模型下继续，最多 12 份。</small>
+    <div><input id="archive-name" placeholder="新存档名称" aria-label="新存档名称" maxlength="36"><button id="archive-save">存档</button></div>
+    <div><select id="archive-list" aria-label="我的存档"></select><button id="archive-open" disabled>继续</button><button id="archive-delete" disabled>删除</button></div>
+  </section>
 </dialog>
 </body>
 </html>

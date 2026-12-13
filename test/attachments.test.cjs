@@ -1338,7 +1338,7 @@ test('isolated settings and chat windows through preload and main handlers', asy
 
 });
 
-function profileLauncher(directory,reply,dialog){
+function profileLauncher(directory,reply,dialog,withPanel=false){
   return async function boot(safeStorage,extraDisplays=[],registry){
     const handlers=new Map(),windows=[];
     const app=Object.assign(new EventEmitter(),{
@@ -1382,7 +1382,16 @@ function profileLauncher(directory,reply,dialog){
     const bridge=await preload(windows[0],'preload.cjs');
     const settings=await preload(windows[1],'settings-preload.cjs');
     const ui=renderer(bridge);
-    await runAppScript('ui/app.js',electron,ui.sandbox);
+    if(withPanel){
+      const get=ui.get;
+      Object.assign(ui.sandbox,{setTimeout,clearTimeout,setInterval,clearInterval});
+      ui.sandbox.window.addEventListener=()=>{};
+      get('companion').close=()=>{};
+      const context=vm.createContext({...ui.sandbox,URL});
+      for(const file of ['destination.js','pet-motion.js','app.js','companion.js'])
+        vm.runInContext(await readFile(path.join(src,'ui',file),'utf8'),context);
+      await new Promise(resolve=>setImmediate(resolve));
+    }else await runAppScript('ui/app.js',electron,ui.sandbox);
     return {pet:windows[0],settings,ui,close:()=>app.emit('will-quit'),async send(){
       ui.get('chat-toggle').onclick();
       ui.get('message').value='restart chat check';
@@ -1557,7 +1566,7 @@ test('settings preview cancels looping custom frames and respects live system ch
   const media={matches:false,addEventListener(_,fn){this.change=fn;}};
   let next=null,frame;
   Object.assign(ui.sandbox,{
-    Image:class{async decode(){}},matchMedia:()=>media,performance:{now:()=>0},
+    frameTimes:{},edited(){},Image:class{async decode(){}},matchMedia:()=>media,performance:{now:()=>0},
     requestAnimationFrame(fn){next=fn;return 1;},
     cancelAnimationFrame(){next=null;}
   });
@@ -1581,6 +1590,14 @@ test('settings preview cancels looping custom frames and respects live system ch
   media.matches=false;media.change();
   next(160);
   assert.deepEqual(frame,[0,4]);
+  ui.get('skin-action').selectedIndex=0;
+  ui.get('skin-action').onchange();
+  const reverse=ui.get('frame-reverse');
+  ui.get('frame-time').value='320';reverse.checked=true;
+  reverse.onchange({target:reverse});
+  assert.equal(ui.sandbox.frameTimes[0],-320);
+  next(160);assert.deepEqual(frame,[0,4]);
+  next(320);assert.deepEqual(frame,[0,2]);
 });
 
 test('settings renderer applies presets, keeps tests separate from saves and confirms discarding drafts', async () => {
@@ -2523,4 +2540,51 @@ test('shortcut conflicts report the live binding and retain drafts through loss 
   assert.doesNotMatch(hint(),/Ctrl/);
   assert.equal(get('shortcut-warning').textContent,'');
   assert.equal(chat('message').value,'未发送');
+});
+
+test('encrypted collections survive restart, isolate model keys, and resume ordinary pairs only at the original target',async t=>{
+  const {directory}=await fixtures(t),requests=[];
+  const {a,b}=await draftGateways(t,requests,true);
+  let answer=1;
+  const boot=profileLauncher(directory,'synthetic reply',{async showMessageBox(){return {response:answer};}},true);
+  const vault=new Map();
+  const safe={encryptStringAsync:async text=>{
+    const id=String(vault.size);vault.set(id,text);return Buffer.from(id);
+  },decryptStringAsync:async bytes=>({result:vault.get(bytes.toString()),shouldReEncrypt:false})};
+  const first=await boot(safe),profiles=first.settings.profiles;
+  const config={...DEFAULT,model:'fixture',protocol:'chat',baseUrl:a,persona:'测试人设',key:'synthetic-only',remember:true};
+  await first.settings.save(config);
+  await profiles('model','add','模型 A',true);
+  await profiles('persona','add','人设 A');
+  await assert.rejects(profiles('model','add','模型 A'),/存在/);
+  const id=(await profiles('model','list'))[0].id;
+  assert.equal((await profiles('model','get',id)).hasKey,true);
+  assert.ok(!JSON.stringify(await profiles('model','get',id)).includes('synthetic-only'));
+  const ui=first.ui,get=ui.get;
+  assert.ok(await first.send());
+  get('companion').open=true;get('archive-name').value='session A';
+  await get('archive-save').onclick();
+  assert.match(get('buddy-status').textContent,/已加密/);
+  assert.equal(requests.length,1);
+  assert.doesNotMatch(await readFile(path.join(directory,'collections.dat'),'utf8'),/synthetic|session A|测试人设/);
+  first.close();
+  const next=await boot(safe);t.after(next.close);
+  const api=next.ui.sandbox.window.luce;
+  const [row]=await api.archive('list');
+  assert.equal(row.name,'session A');
+  assert.equal(await next.settings.profiles('persona','get',(await next.settings.profiles('persona','list'))[0].id),'测试人设');
+  const other={...config,baseUrl:b,key:'',remember:false};
+  await next.settings.save(other);
+  await assert.rejects(api.archive('restore',row.id),/切回/);
+  await assert.rejects(next.settings.save({...other,modelProfile:id}),/目标已变/);
+  const restored=await next.settings.save({...other,baseUrl:a,modelProfile:id});
+  assert.ok(restored.hasKey);
+  assert.equal(await api.archive('restore',row.id),null);
+  answer=0;
+  assert.equal((await api.archive('restore',row.id)).rows.length,1);
+  assert.equal(requests.length,1);
+  assert.ok(await next.send());
+  assert.equal(requests[1].body.messages.filter(m=>m.role==='user').length,2);
+  await api.archive('delete',row.id);
+  assert.equal((await api.archive('list')).length,0);
 });

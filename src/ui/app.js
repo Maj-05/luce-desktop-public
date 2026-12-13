@@ -29,7 +29,7 @@ function displaySkin(skin){
   const image=new Image();
   image.onload=()=>{
     if(revision!==skinRevision)return;
-    customPet={image,cells:skin.cells,motion:customFrames(skin.cells,originalMotion)};
+    customPet={image,cells:skin.cells,motion:customFrames(skin.cells,originalMotion,cfg?.settings.frameTimes)};
     start=performance.now();
     queuePaint();
   };
@@ -701,6 +701,10 @@ function applyChatFont(){
 function applyConfig(config){
   const wasReduced=motionReduced();
   cfg=config;
+  if(customPet){
+    customPet.motion=customFrames(customPet.cells,originalMotion,cfg.settings.frameTimes);
+    queuePaint();
+  }
   applyChatFont();
   const hint='最小化后可点击任务栏中的 Luce 恢复'+
     (cfg.activeShortcut?'，或按 '+cfg.activeShortcut+' 唤起聊天':'');

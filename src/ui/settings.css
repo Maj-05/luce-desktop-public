@@ -105,3 +105,8 @@ dialog p { margin: 8px 0 16px; }
 #skin-summary{white-space:pre-line;line-height:1.6}
 #skin-canvas{display:block;width:96px;height:104px;margin:.6rem auto;background:#475266;border-radius:6px}
 #destination{overflow-wrap:anywhere}
+
+.book {border:1px solid var(--border);border-radius:9px;padding:10px;margin:0 0 12px}
+.book summary {cursor:pointer;color:var(--accent);font-weight:600}
+.book > :not(summary) {margin-top:8px}
+#frame-editor {margin:12px 0}

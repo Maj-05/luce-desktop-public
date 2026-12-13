@@ -28,12 +28,14 @@ for(const id of jumpTargets){
   };
 }
 
+let modelProfile='',frameTimes={};
 function readDraft(){
   const offline=['offline','recovery'].includes($('preset').value);
   return {
     protocol:offline?'demo':$('protocol').value,baseUrl:offline?'':$('base-url').value.trim(),
     model:offline?'':$('model').value.trim(),key:offline?'':$('key').value,
     remember:!offline&&$('remember').checked,clearKey:!offline&&$('clear-key').checked,
+    modelProfile,frameTimes:{...frameTimes},gameQuiet:$('game-quiet').checked,
     chatFontSize:Number($('chat-font-size').value),
     sendKey:$('send-key').value,
     shortcutEnabled:$('shortcut-enabled').checked,chatShortcut:$('chat-shortcut').value,
@@ -89,13 +91,17 @@ function refresh(){
   $('remember').disabled=!cfg?.secureStorage||draft.clearKey;
   $('key').disabled=draft.clearKey;
   $('clear-key-row').hidden=!cfg?.hasKey||!sameAddress;
-  $('key-state').textContent=draft.clearKey?'保存时清除 Key。':cfg?.hasKey&&sameAddress?
+  $('key-state').textContent=modelProfile?'已载入收藏，若输入新 Key 将优先使用新值。':draft.clearKey?'保存时清除 Key。':cfg?.hasKey&&sameAddress?
     '已配置 Key。留空可继续使用。':'本机无鉴权 API 可留空。';
   if(cfg&&!cfg.secureStorage)$('key-state').textContent+=' 系统安全存储不可用，Key 仅在运行期间保留。';
 }
 function fill(config){
   report('test-status');
   cfg=config;
+  modelProfile='';
+  frameTimes={...config.settings.frameTimes};
+  $('game-quiet').checked=config.settings.gameQuiet===true;
+  window.refreshFrames?.();
   const s=config.settings;
   const preset=Object.entries(presets).find(([,p])=>p.protocol===s.protocol&&p.baseUrl===s.baseUrl);
   $('recovery-note').hidden=!config.settingsRecovery;
@@ -127,6 +133,7 @@ function fill(config){
   refresh();
 }
 function clearEnteredKey(){
+  modelProfile='';
   $('key').value='';
   $('clear-key').checked=false;
 }
@@ -163,6 +170,7 @@ $('clear-key').onchange=()=>{
 };
 form.oninput=event=>{
   if(event.target.closest('#connection-fields'))report('test-status');
+  if(event.target===$('model'))modelProfile='';
   edited();
 };
 $('persona').oninput=()=>report('persona-status');
@@ -261,7 +269,7 @@ function diagnosticText(draft,message){
     ['anthropic','Anthropic Messages'],['json','JSON']]).get(draft.protocol);
   const mode=window.luceConnectionLabel({protocol:draft.protocol,baseUrl:draft.baseUrl});
   const version=cfg.appVersion;
-  if(!protocol||!['本机接口','远程 API'].includes(mode)||typeof version!=='string'||!/^\d+\.\d+\.\d+$/.test(version))return '';
+  if(!protocol||!['本机接口','远程 API'].includes(mode)||typeof version!=='string'||!/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(version))return '';
   return ['应用版本：'+version,'接口协议：'+protocol,'连接类别：'+mode,'错误类别：'+failureCategory(message)].join('\n');
 }
 $('copy-summary').onclick=event=>{
@@ -386,3 +394,51 @@ function focusConnection(){
 }
 bridge.onFocusConnection?.(focusConnection);
 bridge.config().then(config=>{fill(config);focusConnection();}).catch(err=>report('save-status',errorText(err),'error'));
+
+// These snapshots never contain a cleartext key in the renderer.
+if(bridge.profiles){
+  for(const kind of ['model','persona']){
+    const control=name=>$(kind+'-book-'+name);
+    const list=control('list');
+    async function reload(){
+      const rows=await bridge.profiles(kind,'list');
+      list.replaceChildren();
+      for(const row of rows){
+        const option=document.createElement('option');
+        option.value=row.id;option.textContent=row.name;list.append(option);
+      }
+      control('load').disabled=control('remove').disabled=!rows.length;
+    }
+    const feedback=text=>{control('status').textContent=text;};
+    for(const action of ['add','load','remove'])control(action).onclick=async()=>{
+      if(!cfg||saving||testing)return;
+      try{
+        const id=list.value;
+        if(action==='add'){
+          if(dirty())throw Error('请先保存设置，再收藏正在使用的版本。');
+          await bridge.profiles(kind,'add',control('name').value,kind==='model'&&control('include').checked);
+          control('name').value='';
+          if(kind==='model')control('include').checked=false;
+          await reload();feedback('已加密收藏。');
+        }else if(action==='remove'){
+          if(!id||!window.confirm('删除这份本机收藏？当前使用中的设置保持不变。'))return;
+          await bridge.profiles(kind,'delete',id);
+          if(kind==='model'&&modelProfile===id){modelProfile='';edited();}
+          await reload();feedback('已删除。');
+        }else{
+          const item=await bridge.profiles(kind,'get',id);
+          if(saving||testing||list.value!==id)return;
+          if(kind==='persona'){previewPersona(item,'载入收藏的人设');return;}
+          if(!window.confirm('用以下方案替换连接草稿？保存设置后生效。\n'+item.protocol+' · '+item.model+'\n'+item.baseUrl+
+            (item.hasKey?'\n使用此方案加密保存的 Key。':'\n此方案不带 Key，需要时请重新填写。')))return;
+          clearEnteredKey();modelProfile=id;
+          $('preset').value='custom';$('protocol').value=item.protocol;
+          $('base-url').value=item.baseUrl;$('model').value=item.model;
+          $('remember').checked=item.hasKey;
+          report('test-status');edited();feedback('已载入连接草稿，请核对后保存。');
+        }
+      }catch(err){feedback(errorText(err));}
+    };
+    reload().catch(err=>feedback(errorText(err)));
+  }
+}

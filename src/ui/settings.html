@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Luce 设置</title>
 <link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="analysis.css">
 <script src="destination.js" defer></script>
 <script src="settings.js" defer></script>
 <script src="pet-settings.js" defer></script>
@@ -13,7 +14,7 @@
 <body>
 <header class="window-head">
   <div class="avatar" aria-hidden="true"></div>
-  <div><h1>Luce 设置</h1><p>连接自己的模型，或先用离线演示。</p></div>
+  <div><span class="code">03 / SETTINGS</span><h1>Luce 设置</h1><p>连接自己的模型，或先用离线演示。</p></div>
 </header>
 <nav class="quick-nav" aria-label="设置快速导航">
   <button class="secondary" type="button" id="jump-preset" aria-controls="preset" disabled>模型连接</button>
@@ -25,10 +26,22 @@
 <form id="settings-form" novalidate>
   <div class="scroll">
     <div class="settings-grid">
+      <div class="side">
       <section class="card" aria-labelledby="connection-heading">
         <h2 id="connection-heading">模型连接</h2>
         <p id="recovery-note" role="status" hidden>旧设置读取失败，聊天暂时离线。旧文件尚未改写。请重新选择连接方式，保存设置后才会替换旧文件。</p>
         <fieldset id="connection-fields" disabled>
+          <details class="book">
+            <summary>我的模型方案收藏</summary>
+            <small>仅在本机加密保存当前已生效的模型方案，最多 12 项。载入后请核对并保存设置。</small>
+            <input id="model-book-name" maxlength="36" placeholder="收藏名称" aria-label="模型方案收藏名称">
+            <label class="check"><input id="model-book-include" type="checkbox">同时收藏已用系统安全存储记住的 Key</label>
+            <button type="button" class="secondary" id="model-book-add">收藏当前模型方案</button>
+            <select id="model-book-list" aria-label="已存模型方案"></select>
+            <button type="button" class="secondary" id="model-book-load" disabled>载入</button>
+            <button type="button" class="secondary" id="model-book-remove" disabled>删除收藏</button>
+            <small id="model-book-status" role="status"></small>
+          </details>
           <label for="preset">服务商预设</label>
           <select id="preset" aria-describedby="preset-help">
             <option value="recovery" disabled hidden>请选择连接方式</option>
@@ -78,10 +91,46 @@
           </div>
         </fieldset>
       </section>
+        <section class="card" aria-labelledby="skin-heading">
+          <h2 id="skin-heading" tabindex="-1">自绘桌宠</h2>
+          <p>保存空白模板，用绘图软件打开，在左上格画一帧就能用。完整画布 1536 × 2288 像素（8 列 × 11 行），每格 192 × 208 像素，脚底请对齐同一高度。导出静态、非交错的 8 位 RGBA 透明 PNG，最大 8 MiB。</p>
+          <details><summary>查看各行画法</summary><p>从上到下为待机 6、右跑 8、左跑 8、挥手 4、跳跃 5、失败 8、等待 6、处理中 6、待审核 6。数字为各行可用列数。最后两行共 16 个注视方向，从正上方顺时针排列。空动作使用待机。</p></details>
+          <button type="button" id="skin-template">保存空白模板</button>
+          <button type="button" id="skin-pick">选择本机 PNG</button>
+          <div id="skin-preview" hidden>
+            <p id="skin-summary" role="status"></p>
+            <label for="skin-action">预览动作</label>
+            <select id="skin-action"><option>待机</option><option>右跑</option><option>左跑</option><option>挥手</option><option>跳跃</option><option>失败</option><option>等待</option><option>处理中</option><option>待审核</option><option>注视方向 1–8</option><option>注视方向 9–16</option></select>
+            <canvas id="skin-canvas" width="192" height="208" aria-label="桌宠预览"></canvas>
+            <p id="skin-frames"></p>
+            <fieldset id="frame-editor">
+              <label for="frame-time">每帧时间（毫秒）</label>
+              <select id="frame-time"><option value="0">原始节奏</option><option value="80">80 · 快</option><option value="160">160 · 中</option><option value="320">320 · 慢</option><option value="600">600 · 很慢</option></select>
+              <label class="check"><input type="checkbox" id="frame-reverse">倒序播放</label>
+              <small>每行独立设置。仅影响自绘图，随「保存设置」生效。选原始节奏可重置。</small>
+            </fieldset>
+          </div>
+          <button type="button" id="skin-apply" disabled>应用此桌宠</button>
+          <button type="button" id="skin-backup" disabled>备份已应用的自绘 PNG</button>
+          <button type="button" id="skin-restore" disabled>恢复默认 Luce</button>
+          <p id="skin-status" role="status">图片仅在本机使用。关闭设置会放弃尚未应用的预览。</p>
+        </section>
+      </div>
       <div class="side">
         <section class="card" aria-labelledby="persona-heading">
           <h2 id="persona-heading">Luce 人设</h2>
           <fieldset id="persona-fields" disabled>
+          <details class="book">
+            <summary>我的人设收藏</summary>
+            <small>仅在本机加密保存当前已生效的人设，最多 12 项。载入后请核对并保存设置。</small>
+            <input id="persona-book-name" maxlength="36" placeholder="收藏名称" aria-label="人设收藏名称">
+
+            <button type="button" class="secondary" id="persona-book-add">收藏当前人设</button>
+            <select id="persona-book-list" aria-label="已存人设"></select>
+            <button type="button" class="secondary" id="persona-book-load" disabled>载入</button>
+            <button type="button" class="secondary" id="persona-book-remove" disabled>删除收藏</button>
+            <small id="persona-book-status" role="status"></small>
+          </details>
             <div id="persona-recovery" hidden>
               <p role="status">旧人设超限或含无效字符，已暂停使用。留空保存其他设置会保留原文。保存新的人设将替换原文，建议先备份。</p>
               <button type="button" class="secondary" id="persona-backup">备份旧人设原文为 TXT</button>
@@ -100,30 +149,14 @@
             <div class="status" role="status" id="persona-status"></div>
           </fieldset>
         </section>
-        <section class="card" aria-labelledby="skin-heading">
-          <h2 id="skin-heading" tabindex="-1">自绘桌宠</h2>
-          <p>保存空白模板，用绘图软件打开，在左上格画一帧就能用。完整画布 1536 × 2288 像素（8 列 × 11 行），每格 192 × 208 像素，脚底请对齐同一高度。导出静态、非交错的 8 位 RGBA 透明 PNG，最大 8 MiB。</p>
-          <details><summary>查看各行画法</summary><p>从上到下为待机 6、右跑 8、左跑 8、挥手 4、跳跃 5、失败 8、等待 6、处理中 6、待审核 6。数字为各行可用列数。最后两行共 16 个注视方向，从正上方顺时针排列。空动作使用待机。</p></details>
-          <button type="button" id="skin-template">保存空白模板</button>
-          <button type="button" id="skin-pick">选择本机 PNG</button>
-          <div id="skin-preview" hidden>
-            <p id="skin-summary" role="status"></p>
-            <label for="skin-action">预览动作</label>
-            <select id="skin-action"><option>待机</option><option>右跑</option><option>左跑</option><option>挥手</option><option>跳跃</option><option>失败</option><option>等待</option><option>处理中</option><option>待审核</option><option>注视方向 1–8</option><option>注视方向 9–16</option></select>
-            <canvas id="skin-canvas" width="192" height="208" aria-label="桌宠预览"></canvas>
-            <p id="skin-frames"></p>
-          </div>
-          <button type="button" id="skin-apply" disabled>应用此桌宠</button>
-          <button type="button" id="skin-backup" disabled>备份已应用的自绘 PNG</button>
-          <button type="button" id="skin-restore" disabled>恢复默认 Luce</button>
-          <p id="skin-status" role="status">图片仅在本机使用。关闭设置会放弃尚未应用的预览。</p>
-        </section>
         <section class="card" aria-labelledby="pet-heading">
           <h2 id="pet-heading">桌宠与工具</h2>
           <fieldset id="pet-fields" disabled>
             <label class="check"><input id="top" type="checkbox">桌宠始终置顶</label>
             <label class="check"><input id="remember-position" type="checkbox" aria-describedby="position-hint">记住桌宠位置</label>
             <small id="position-hint">开启后在本机记录当前位置和拖动结束时的坐标。关闭并保存会清除坐标，下次从主屏右下角启动。</small>
+            <label class="check"><input id="game-quiet" type="checkbox">全屏免打扰</label>
+            <small>Windows 全屏时自动隐藏桌宠并暂停计时通知，退出全屏后恢复。只检查窗口状态，不读取屏幕内容。</small>
             <label class="check"><input id="reduce-motion" type="checkbox" aria-describedby="motion-hint">减少动画</label>
             <small id="motion-hint">保存后暂停待机动画、自动动作和目光跟随。点击和方向键仍有静态姿势反馈。关闭后仍遵循系统的减少动态效果设置。</small>
             <label class="check"><input id="follow" type="checkbox">目光跟随鼠标</label>

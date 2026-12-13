@@ -52,3 +52,19 @@ main{display:flex;gap:4px;height:100vh;padding:4px}.pet{width:228px;flex:0 0 228
 #memory-count{color:var(--muted)}
 #workspace[data-chat-font="12"] :is(.bubble,#message){font-size:12px}
 #workspace[data-chat-font="18"] :is(.bubble,#message){font-size:18px}
+
+.pet{position:relative}
+#pet-toast{position:absolute;top:36px;max-width:210px;background:#202945f5;border:1px solid var(--line);padding:5px 9px;border-radius:9px;pointer-events:none;font-size:12px;overflow-wrap:anywhere}
+#companion{width:min(420px,94vw);max-height:94vh;overflow:auto;padding:15px;background:var(--surface);color:inherit;border:1px solid #536589;border-radius:16px}
+#companion::backdrop{background:#090e1db0}
+#companion header,#companion section div{display:flex;gap:6px;align-items:center;justify-content:space-between}
+#companion section div{margin-top:8px}
+#companion section{padding:12px;margin-top:10px;border-radius:12px;background:#202945}
+#companion h2{font-size:15px;margin:0 0 7px;color:#d4dfff;overflow-wrap:anywhere}
+#companion input,#companion select{background:#11192d;color:inherit;border:1px solid #536589;border-radius:6px;padding:6px;flex:1;min-width:0}
+#companion #minutes{flex:0 0 62px;width:62px}
+#companion small{display:block;font-size:12px;line-height:1.5;margin-top:6px}
+#companion progress{width:66%;accent-color:#b4a7fe;margin-right:10px}
+#buddy-status{font-size:13px;margin:8px 0;color:#bfccff}
+#dictate{touch-action:none;user-select:none}
+#dictate:active{background:#535592}

@@ -1,6 +1,7 @@
 'use strict';
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('luceSettings',Object.freeze({
+  profiles:(kind,action,id,includeKey)=>ipcRenderer.invoke('settings:profiles',kind,action,id,includeKey),
   skin:()=>ipcRenderer.invoke('settings:skin-get'),
   pickSkin:()=>ipcRenderer.invoke('settings:skin-pick'),
   applySkin:id=>ipcRenderer.invoke('settings:skin-apply',id),

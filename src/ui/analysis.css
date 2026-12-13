@@ -1,0 +1,103 @@
+/* MAJ–05 / Project Analysis OS. Keep the pet canvas transparent. */
+:root{
+  color-scheme:light;
+  --paper:#e8e5e1;--panel:#f1efeb;--field:#dedbd4;--ink:#080a08;
+  --gold:#a67d48;--accent:#795629;--muted:#615d55;--line:#b8b3a9;
+  --border:var(--line);--surface:var(--panel);--mono:"Cascadia Mono",Consolas,monospace;
+  font-family:MiSans,"Mi Sans","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  background:transparent;color:var(--ink);accent-color:var(--accent);
+}
+::selection{background:#dac1a1;color:var(--ink)}
+.code,.bar span,.window-head::after,.card h2::before,#companion h2::before{
+  font:600 11px/1.4 var(--mono);letter-spacing:.1em;color:var(--accent)
+}
+.code{display:block;margin-bottom:2px}
+button,button.secondary,nav button,.bar button{
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);
+  border-radius:2px;font-weight:500
+}
+button:hover:enabled,button.secondary:hover:enabled,button.primary:hover:enabled{
+  color:var(--ink);background:#e5d6bf;border-color:var(--gold)
+}
+button:disabled{cursor:default;opacity:.58}
+button.primary,#chat-toggle{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+#chat-toggle:hover{background:var(--accent)}
+button.danger{background:#873e2e;color:white}
+:root :focus-visible,#messages:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+input:not([type=checkbox]),textarea,select,#companion input,#companion select,#find-text,
+#memory-panel input:not([type=checkbox]),#memory-panel select{
+  border:1px solid var(--line);background:#fbfaf7;color:var(--ink);border-radius:2px
+}
+input[type=checkbox],#companion progress{accent-color:var(--accent)}
+input::placeholder,textarea::placeholder{color:#716b61}
+dialog,#companion,#image-viewer,#pet-toast,#workspace,.bar,.pet nav{
+  color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:3px
+}
+dialog::backdrop,#companion::backdrop,#image-viewer::backdrop{background:#19181466}
+#image-scroll{background:var(--field)}
+.bar{padding:1px 4px 1px 10px}
+.bar span{color:var(--ink)}
+.bar button{background:transparent;border-color:transparent}
+.bar span::before,#connection::before,.window-head::after{
+  content:"";display:inline-block;width:7px;height:7px;background:var(--gold);margin-right:8px
+}
+.pet nav{gap:0}
+.pet nav button{border:none;border-radius:0;padding:4px 13px}
+.panel-head,.window-head,.actions,#companion header{
+  background:var(--panel);border-color:var(--line)
+}
+.panel-head{padding:10px 13px;gap:6px}
+.panel-head h1{font-size:17px}
+.panel-head button,.toolbar button,.copy-reply{font-size:12px;padding:4px 7px}
+#export-chat{margin-left:auto}
+#find-open{margin:0}
+#chat-latest{color:var(--ink);border-color:var(--gold)}
+.panel{gap:7px}
+#messages{gap:13px;padding:10px 1px;border-block:1px solid var(--line)}
+.bubble{padding:9px 12px;background:#f8f7f3;border-left:2px solid var(--gold);border-radius:1px}
+.bubble.user{background:#292b27;color:#faf8f3;border:none}
+.copy-reply{background:transparent;color:var(--muted);padding:2px 6px}
+.bubble.error,.status[data-type="error"],#attachment-status{color:#952f20}
+.status[data-type="success"]{color:#285734}
+.bubble .interrupted{color:var(--accent)}
+#send-form{display:grid;grid-template-columns:auto auto auto 1fr auto;align-items:center;gap:5px}
+#send-form button{white-space:nowrap;padding:5px 9px;font-size:13px}
+#send-form textarea{grid-row:1;grid-column:1/-1;min-width:0;min-height:58px}
+#send,#stop{grid-column:5;min-width:72px}
+#tool-status{padding:0;font-size:12px}
+#companion{width:min(460px,96vw);padding:14px}
+#companion header{border-bottom:1px solid var(--line);background:none;padding-bottom:9px}
+#companion section,.card{background:var(--panel);border:1px solid var(--line);border-radius:2px}
+#companion section{margin-top:6px;padding:10px}
+#companion h2{color:var(--ink)}
+#buddy-status{color:var(--muted)}
+#dictate:active{background:var(--ink);color:white}
+#companion,.settings-grid{counter-reset:part}
+#companion h2::before,.card h2::before{
+  counter-increment:part;content:counter(part,decimal-leading-zero) " / ";margin-right:6px
+}
+body:has(.window-head){background:var(--paper)}
+.window-head{padding-block:13px}
+.window-head h1{font-size:22px}
+.window-head::after{content:"LUCE  /  DESKTOP";margin-left:auto;width:auto;height:auto;background:none}
+.avatar{background-color:var(--field);border-color:var(--line);border-radius:2px}
+.quick-nav{gap:6px;padding-block:7px}
+.quick-nav button{background:transparent;border-color:transparent}
+.quick-nav button:focus-visible,.quick-nav button:hover:enabled{background:var(--panel);border-bottom-color:var(--gold)}
+.settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.side{min-width:0;grid-template-columns:minmax(0,1fr)}
+.card h2{padding-bottom:9px;border-bottom:1px solid var(--line)}
+.card button{font-size:13px;padding:5px 9px;min-height:32px;margin-block:3px}
+.book{border-radius:1px;background:#e8e5e180;padding:8px 10px}
+summary{cursor:pointer}
+#skin-canvas{background:var(--field);border-radius:0}
+#skin-status,#skin-heading+p{font-size:13px}
+#skin-heading+p+details{margin:8px 0;color:var(--accent)}
+@media(max-width:620px){
+  .settings-grid{grid-template-columns:minmax(0,1fr)}
+  .window-head::after{display:none}
+}
+@media(max-width:560px){
+  .panel-head{flex-wrap:wrap}
+  .panel-head>div{width:100%}
+}

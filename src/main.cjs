@@ -117,10 +117,88 @@ function allow(channel,fn,fromSettings=false){
   });
 }
 function showState(state){if(window&&!window.isDestroyed()) window.webContents.send('luce:state',state);}
-let skins;
+let skins,native,buddy;
 function register(){
   // The renderer supplies only IDs for pairs still on screen, never arbitrary file contents.
   const plainTurns=new Map();
+  const {collection,target,archive,modelSnapshot,personaSnapshot}=require('./core/collection.cjs');
+  const books=collection(directory(),async text=>{
+    if(!secure())throw Error('系统安全存储不可用，无法保存。');
+    return encrypt(text);
+  },async data=>{
+    if(!secure())throw Error();
+    const bytes=Buffer.from(data,'base64');
+    return safeStorage.decryptStringAsync?(await safeStorage.decryptStringAsync(bytes)).result:safeStorage.decryptString(bytes);
+  });
+  function notice(text){window?.webContents.send('luce:notice',text);}
+  native=require('./core/windows-companion.cjs').nativeTools(()=>window,notice);
+  buddy=require('./core/companion.cjs').companion(directory(),text=>{
+    notice(text);
+    if(!native.muted()){
+      showState('jumping');
+      const {Notification}=require('electron');
+      if(Notification?.isSupported())new Notification({title:'Luce',body:text,silent:true}).show();
+    }
+  });
+  const ready=buddy.load();
+  allow('luce:buddy',async(action,arg)=>{
+    await ready;
+    if(action==='status')return buddy.status();
+    if(action==='start')return buddy.start(arg.minutes,arg.name,arg.focus);
+    if(action==='stop')return buddy.stop();
+    if(action==='greet')return buddy.greet();
+    if(action==='listen')return native.listen();
+    if(action==='release')return native.release();
+    if(action==='cancel')return native.cancel();
+    if(action==='read'&&plainTurns.has(arg))return native.read(plainTurns.get(arg).answer);
+    throw Error('请先完成一轮普通文字聊天。');
+  });
+  allow('settings:profiles',async(kind,action,id,includeKey)=>{
+    if(!['persona','model'].includes(kind))throw Error('无效分类。');
+    if(action==='add'){
+      const item=kind==='persona'?personaSnapshot(settings.persona):
+        modelSnapshot(settings,includeKey===true&&persisted?key:'');
+      return books(kind,action,id,item);
+    }
+    const item=await books(kind,action,id);
+    if(kind==='model'&&action==='get'){
+      const {protocol,baseUrl,model}=item;
+      return {protocol,baseUrl,model,hasKey:!!item.key};
+    }
+    return item;
+  },true);
+  async function selectedKey(v,next){
+    if(!v.modelProfile||v.key||v.clearKey)return draftKey(v,next,settings,key);
+    const item=await books('model','get',v.modelProfile);
+    if(target(item)!==target(next))throw Error('方案目标已变，请重新载入方案。');
+    return draftKey({key:item.key},next,next,'');
+  }
+  allow('luce:archive',async(action,id,ids)=>{
+    if(action==='list'||action==='delete')return books('chat',action,id);
+    if(pending||picking||saving||staged||pdfDraft)throw Error('请先完成当前操作并移除待发送附件。');
+    picking=true;
+    try{
+      if(action==='add')return await books('chat','add',id,archive(settings,ids,plainTurns));
+      if(action!=='restore')throw Error('无效操作。');
+      const item=await books('chat','get',id);
+      if(item.target!==target(settings))throw Error('请先切回存档时的接口和模型。');
+      const answer=await dialog.showMessageBox(window,{
+        type:'question',buttons:['继续此会话','取消'],defaultId:1,cancelId:1,noLink:true,
+        message:'替换当前聊天？未存档的消息将清除，输入草稿保留。',
+        detail:'恢复 '+item.pairs.length+' 轮普通问答。后续发送可带上这些内容。\n'+item.pairs[0].question.slice(0,100)
+      });
+      if(answer.response!==0)return null;
+      conversation=[];plainTurns.clear();
+      const rows=item.pairs.map(({question,answer})=>{
+        const exportId=randomUUID();
+        conversation.push({role:'user',content:question},{role:'assistant',content:answer});
+        plainTurns.set(exportId,{question,answer});
+        return {question,answer,exportId};
+      });
+      return {rows,targetRevision};
+    }finally{picking=false;}
+  });
+
   allow('luce:export-chat',async ids=>{
     if(pending||saving||picking)throw Error('请等当前操作完成。');
     if(!Array.isArray(ids)||!ids.length||ids.length>30||new Set(ids).size!==ids.length||
@@ -134,7 +212,7 @@ function register(){
       });
       if(choice.canceled||!choice.filePath||owner!==window)return false;
       if(path.extname(choice.filePath).toLowerCase()!=='.txt')throw Error('请选择 .txt 文件名。');
-      const text=ids.map(id=>plainTurns.get(id)).join('\n\n')+'\n';
+      const text=ids.map(id=>{const pair=plainTurns.get(id);return '我：'+pair.question+'\nLuce：'+pair.answer;}).join('\n\n')+'\n';
       try{
         await fs.writeFile(choice.filePath,text,{encoding:'utf8',flag:'wx',mode:0o600});
       }catch(err){
@@ -320,7 +398,7 @@ function register(){
     if(probe)throw new Error('连接测试正在进行。');
     const next=normalize({...v,persona:'',shortcutEnabled:false});
     if(next.protocol==='demo')return {offline:true};
-    const proposed=draftKey(v,next,settings,key);
+    const proposed=await selectedKey(v,next);
     const controller=new AbortController();
     probe=controller;
     try{
@@ -335,7 +413,7 @@ function register(){
     try {
       const next=normalize(v);
       const changed=binding(next)!==binding(settings)||next.model!==settings.model;
-      const proposed=draftKey(v,next,settings,key);
+      const proposed=await selectedKey(v,next);
       const secret=v.remember===true&&proposed&&secure()?{binding:binding(next),data:await encrypt(proposed)}:null;
       const file=path.join(directory(),'settings.json');
       await fs.mkdir(directory(),{recursive:true});
@@ -367,8 +445,9 @@ function register(){
       const positionChanged=next.rememberPosition!==settings.rememberPosition;
       settings=next;key=proposed;persisted=secret;
       if(positionChanged||positionWarning)updatePosition();
-      if(changed){targetRevision++;conversation=[];plainTurns.clear();staged=null;discardPdf();}
+      if(changed){native.cancel();targetRevision++;conversation=[];plainTurns.clear();staged=null;discardPdf();}
       window?.setAlwaysOnTop(next.alwaysOnTop);
+      native.quiet(next.gameQuiet);
       const config={...publicConfig(),clearedChat:changed};
       window?.webContents.send('luce:config-changed',config);
       return {...config,pausedPersona,previousPersona,positionWarning};
@@ -522,7 +601,7 @@ function register(){
       showState('waving');
       if(complete&&!attachments.length&&message.isWellFormed()&&text.isWellFormed()){
         const exportId=randomUUID();
-        plainTurns.set(exportId,'我：'+message.trim()+'\nLuce：'+text);
+        plainTurns.set(exportId,{question:message.trim(),answer:text});
         if(plainTurns.size>30)plainTurns.delete(plainTurns.keys().next().value);
         return {text,exportId};
       }
@@ -537,6 +616,7 @@ function restrict(w){
   w.webContents.on('will-attach-webview',e=>e.preventDefault());
 }
 function focus(w){
+  if(w===window)native?.reveal();
   if(w.isMinimized())w.restore();
   w.show();w.focus();
 }
@@ -583,7 +663,7 @@ async function open(){
     platform:process.platform,
     onDragEnd(){if(settings.rememberPosition)updatePosition();}
   });
-  window.once('ready-to-show',()=>settingsWindow?window.showInactive():window.show());
+  window.once('ready-to-show',()=>{settingsWindow?window.showInactive():window.show();native.quiet(settings.gameQuiet);});
   window.on('closed',()=>{chatAbort?.abort();captureAbort?.abort();discardPdf();clearInterval(ticker);window=null;});
   window.webContents.once('did-finish-load',()=>{
     chatReady=true;
@@ -606,7 +686,7 @@ else{
       else openSettingsAtStartup=true;
     }else if(window)focus(window);
   });
-  app.on('will-quit',()=>{discardPdf();shortcut.close();});
+  app.on('will-quit',()=>{native?.close();discardPdf();shortcut.close();});
   app.on('before-quit',event=>{
     if(!settingsWindow)return;
     event.preventDefault();

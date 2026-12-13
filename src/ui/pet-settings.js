@@ -12,6 +12,24 @@
   const reduceMotion=get('reduce-motion');
   reduceMotion.onchange=animate;
   media.addEventListener?.('change',animate);
+  const delay=get('frame-time'),reverse=get('frame-reverse');
+  function syncFrames(){
+    const row=selector.selectedIndex;
+    const source=selected?.cells[row]?.length?row:0;
+    const value=typeof frameTimes==='object'?frameTimes[source]||0:0;
+    delay.value=String(Math.abs(value));reverse.checked=value<0;
+    get('frame-editor').hidden=row>8||!selected?.cells[row]?.length;
+    animate();
+  }
+  window.refreshFrames=syncFrames;
+  delay.onchange=reverse.onchange=event=>{
+    const row=selector.selectedIndex;
+    if(row>8||!selected?.cells[row]?.length)return;
+    if(event.target===reverse&&!Number(delay.value))delay.value='160';
+    if(!Number(delay.value)){delete frameTimes[row];reverse.checked=false;}
+    else frameTimes[row]=Number(delay.value)*(reverse.checked?-1:1);
+    edited();animate();
+  };
   function animate(){
     cancelAnimationFrame(frameId);
     if(!image||!selected)return;
@@ -20,7 +38,9 @@
     get('skin-frames').textContent=cols.length?'已绘制列：'+cols.map(i=>i+1).join('、'):'此行为空，预览待机。';
     const start=performance.now(), reduced=media.matches||reduceMotion.checked;
     function draw(now){
-      const col=frames[Math.floor((now-start)/160)%frames.length];
+      const ms=Number(delay.value);
+      const step=Math.floor((now-start)/(ms||160))%frames.length;
+      const col=frames[reverse.checked?frames.length-1-step:step];
       const ctx=canvas.getContext('2d');
       ctx.clearRect(0,0,192,208);ctx.drawImage(image,col*192,source*208,192,208,0,0,192,208);
       if(frames.length>1&&!reduced)frameId=requestAnimationFrame(draw);
@@ -49,7 +69,7 @@
     if(rev!==sequence)return;
     image=img;selected=pet;get('skin-preview').hidden=!pet;
     get('skin-summary').textContent=pet?summarize(pet.cells):'';
-    selector.selectedIndex=0;animate();
+    selector.selectedIndex=0;syncFrames();
   }
   async function act(fn,guidance=''){
     if(busy)return;
@@ -71,7 +91,7 @@
   get('skin-restore').onclick=()=>act(async()=>{
     await api.restoreSkin();active=false;await preview(null);status.textContent='已恢复默认 Luce。';
   });
-  selector.onchange=animate;
+  selector.onchange=syncFrames;
   api.skin().then(async p=>{active=Boolean(p);await preview(p);})
     .catch(()=>{status.textContent='无法载入已保存的桌宠。';}).finally(()=>{busy=false;buttons();});
 })();
