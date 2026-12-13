@@ -325,7 +325,7 @@ test('isolated settings and chat windows through preload and main handlers', asy
         });
         windows.push(this);
       }
-      loadFile(file) {this.webContents.mainFrame={url:pathToFileURL(file).href};}
+      loadURL(url) {this.webContents.mainFrame={url:url.replace('index.html','%69ndex.html').replace('settings.html','%73ettings.html')};}
       getBounds() {return {x:0,y:0};}
       setBounds(bounds) {this.bounds=bounds;}
       minimize() {this.minimized=true;}
@@ -422,6 +422,20 @@ test('isolated settings and chat windows through preload and main handlers', asy
 
   assert.equal(await readFile(path.join(dataDirectory,'settings.json'),'utf8'),legacyFile);
   assert.equal(pet.options.transparent,true);
+  assert.equal(settingsWindow.options.transparent,false);
+  assert.equal(settingsWindow.options.resizable,true);
+  assert.match(pet.options.icon,/luce[.]ico$/);
+  assert.equal(settingsWindow.options.icon,pet.options.icon);
+  assert.equal((await bridge.buddy('status')).points,0);
+  await bridge.openSettings();
+  assert.equal(settingsWindow.focused,true);
+  await bridge.layout(true);assert.equal(pet.bounds.width,680);
+  await bridge.layout('wide');assert.equal(pet.bounds.width,1000);
+  await bridge.layout(false);assert.equal(pet.bounds.width,236);
+  let quits=0;app.quit=()=>{quits++};
+  await bridge.quit();assert.equal(quits,1);
+  await assert.rejects(invoke(settingsWindow,'luce:quit'),/无权/);
+  assert.equal(quits,1);
   assert.equal(settingsWindow.options.webPreferences.sandbox,true);
   assert.equal(settingsWindow.options.webPreferences.nodeIntegration,false);
   assert.equal(settingsWindow.options.webPreferences.contextIsolation,true);
@@ -1351,7 +1365,7 @@ function profileLauncher(directory,reply,dialog,withPanel=false){
         constructor(options){super();this.options=options;this.bounds={x:options.x,y:options.y};this.hooks=new Map();this.ipc=new EventEmitter();this.webContents=Object.assign(new EventEmitter(),{
           send:(channel,value)=>this.ipc.emit(channel,null,value),setWindowOpenHandler(){}
         });windows.push(this);}
-        loadFile(file){this.webContents.mainFrame={url:pathToFileURL(file).href};}
+        loadURL(url){this.webContents.mainFrame={url};}
         show(){} focus(){} destroy(){this.emit('closed');}
         setMenu(){} setAlwaysOnTop(){} isDestroyed(){return false;}
         getBounds(){return this.bounds;} setBounds(){}

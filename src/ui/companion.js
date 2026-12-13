@@ -30,8 +30,9 @@
   }
   const sync=()=>bridge.buddy('status').then(update).catch(fail);
   bridge.onNotice(text=>{feedback(text);sync();});
-  $('buddy-toggle').onclick=()=>{
-    showChat();panel.showModal();
+  $('buddy-toggle').onclick=async()=>{
+    if(!await showChat()||panel.open)return;
+    panel.showModal();
     sync();listArchives().catch(fail);
   };
   $('buddy-close').onclick=()=>panel.close();

@@ -120,8 +120,13 @@ function releaseArrow(){heldArrow=null;}
 $('sprite').onkeyup=e=>{if(e.key===heldArrow)releaseArrow();};
 $('sprite').onblur=releaseArrow;
 window.onblur=releaseArrow;
-$('min').onclick=()=>bridge.minimize();
-$('quit').onclick=()=>bridge.quit();
+function windowError(err){
+  const toast=$('pet-toast');
+  toast.textContent=alertText(err);toast.hidden=false;
+  if(!$('workspace').hidden)attachmentStatus(toast.textContent);
+}
+$('min').onclick=()=>bridge.minimize().catch(windowError);
+$('quit').onclick=()=>bridge.quit().catch(windowError);
 function alertText(e){return String(e?.message??e).replace(/^.*?Error:\s*/,'').slice(0,320);}
 // Only rendered turns are eligible. Never index controls, drafts or streaming text.
 const searchable=new WeakSet();
@@ -485,17 +490,33 @@ function status(){
   $('persona-paused').hidden=!cfg.personaPaused;
   $('connection').textContent=window.luceConnectionLabel(cfg.settings);
 }
+let wide=false;
 function showChat(){
-  if($('workspace').hidden){$('workspace').hidden=false;bridge.layout(true);}
+  let opened=true;
+  if($('workspace').hidden){
+    $('workspace').hidden=false;
+    opened=Promise.resolve(bridge.layout(true)).then(()=>true,err=>{
+      $('workspace').hidden=true;windowError(err);return false;
+    });
+  }
   applyChatFont();
   updateLatest();
   $('message').focus();
+  return opened;
 }
+$('resize-chat').onclick=async()=>{
+  try{
+    await bridge.layout(wide?true:'wide');
+    wide=!wide;
+    $('resize-chat').textContent=wide?'还原':'放大';
+    $('message').focus();
+  }catch(err){windowError(err);}
+};
 $('chat-toggle').onclick=showChat;
 bridge.onShowChat(showChat);
-$('settings-toggle').onclick=()=>bridge.openSettings().catch(err=>line(alertText(err),'error'));
+$('settings-toggle').onclick=()=>bridge.openSettings().catch(windowError);
 $('repair-connection').onclick=$('settings-toggle').onclick;
-$('close').onclick=()=>{closeFind(false);attachmentVersion++;attachmentStatus();$('workspace').hidden=true;bridge.layout(false);$('sprite').focus();};
+$('close').onclick=()=>{closeFind(false);attachmentVersion++;attachmentStatus();$('workspace').hidden=true;wide=false;$('resize-chat').textContent='放大';Promise.resolve(bridge.layout(false)).catch(windowError);$('sprite').focus();};
 $('reset').onclick=async()=>{
   if(busy||picking||pdfDraft||(activePaste&&activePaste===attachmentVersion))return;
   const messages=$('messages');

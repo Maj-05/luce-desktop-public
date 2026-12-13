@@ -8,6 +8,17 @@ module.exports = async function firstUse({wc, run, until, requests, baseUrl, pro
   const file = path.join(profile, 'settings.json');
   assert.equal(existsSync(file), false);
   await until("document.querySelector('#connection').textContent.includes('离线演示')");
+  const pet=BrowserWindow.fromWebContents(wc);
+  const small=pet.getBounds();
+  await run("document.querySelector('#buddy-toggle').click()");
+  await until("document.querySelector('#companion').open && document.querySelector('#bond').textContent.includes('好感')");
+  assert.ok(pet.getBounds().width>small.width);
+  await run("document.querySelector('#buddy-close').click();document.querySelector('#message').value='preserved';document.querySelector('#resize-chat').click()");
+  await until("document.querySelector('#resize-chat').textContent==='还原'");
+  assert.equal(await run("document.querySelector('#message').value"),'preserved');
+  await run("document.querySelector('#close').click()");
+  await until("window.innerWidth<=240");
+  assert.equal(requests.length,0);
   await run("document.querySelector('#chat-toggle').click();document.querySelector('#message').value='offline example';document.querySelector('#send').click()");
   await until("document.querySelector('#messages').textContent.includes('没有发送网络请求')");
   assert.equal(requests.length, 0);

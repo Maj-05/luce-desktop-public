@@ -27,6 +27,8 @@ const {readBoundedFile,pasteDimensions,pastedImage,extensions,readSelectedFiles,
 const {defs,makeRunner}=require('./core/tools.cjs');
 const page=path.join(__dirname,'ui','index.html');
 const settingsPage=path.join(__dirname,'ui','settings.html');
+const {authorized,fit}=require('./core/local-window.cjs');
+const icon=path.join(__dirname,'ui','luce.ico');
 const url=pathToFileURL(page).href;
 const settingsUrl=pathToFileURL(settingsPage).href;
 const preferences=preload=>({preload:path.join(__dirname,preload),contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false});
@@ -111,13 +113,12 @@ function publicConfig(){return {activeShortcut:shortcut.active,settingsRecovery,
 function allow(channel,fn,fromSettings=false){
   ipcMain.handle(channel,async(event,...args)=>{
     const target=fromSettings?settingsWindow:window;
-    if(!target||event.sender!==target.webContents||event.senderFrame!==target.webContents.mainFrame||
-      event.senderFrame.url!==(fromSettings?settingsUrl:url))throw new Error('此窗口无权使用该操作。');
+    if(!authorized(event,target,fromSettings?settingsUrl:url))throw new Error('此窗口无权使用该操作。');
     return fn(...args);
   });
 }
 function showState(state){if(window&&!window.isDestroyed()) window.webContents.send('luce:state',state);}
-let skins,native,buddy;
+let skins,native,buddy,windowDragFinished;
 function register(){
   // The renderer supplies only IDs for pairs still on screen, never arbitrary file contents.
   const plainTurns=new Map();
@@ -453,12 +454,19 @@ function register(){
       return {...config,pausedPersona,previousPersona,positionWarning};
     }finally{saving=false;}
   },true);
+  let compact=null;
   allow('luce:layout',(opened)=>{
-    if (typeof opened!=='boolean') return;
-    const b=window.getBounds(), a=screen.getDisplayMatching(b).workArea;
-    const w=opened?Math.min(680,a.width):236,h=opened?Math.min(590,a.height):276;
-    window.setBounds({x:Math.max(a.x,Math.min(b.x,a.x+a.width-w)),y:Math.max(a.y,Math.min(b.y,a.y+a.height-h)),width:w,height:h});
+    if(![true,false,'wide'].includes(opened))return;
+    const current=window.getBounds();
+    if(opened&&!compact)compact=current;
+    const anchor=opened?current:(compact||current);
+    const area=screen.getDisplayMatching(anchor).workArea;
+    const size=opened==='wide'?{width:1040,height:790}:opened?{width:680,height:590}:{width:236,height:276};
+    window.setBounds(fit(anchor,area,size),false);
+    if(!opened)compact=null;
+    return true;
   });
+  windowDragFinished=()=>{compact=null;};
   allow('luce:minimize',()=>window.minimize());
   allow('luce:quit',()=>app.quit());
   allow('luce:reset',async hasVisibleTurns=>{
@@ -626,11 +634,13 @@ function openSettings(){
     if(settingsRecovery)settingsWindow.webContents.send('settings:focus-connection');
     return;
   }
-  const area=screen.getPrimaryDisplay().workArea;
+  const area=screen.getDisplayMatching(window.getBounds()).workArea;
   const w=new BrowserWindow({
+    icon,frame:true,transparent:false,resizable:true,
+    x:area.x+Math.max(0,Math.floor((area.width-840)/2)),y:area.y+Math.max(0,Math.floor((area.height-780)/2)),
     title:'Luce 设置',width:Math.min(840,area.width),height:Math.min(780,area.height),
     minWidth:Math.min(450,area.width),minHeight:Math.min(390,area.height),
-    backgroundColor:'#11182a',show:false,autoHideMenuBar:true,webPreferences:preferences('settings-preload.cjs')
+    backgroundColor:'#e8e5e1',show:false,autoHideMenuBar:true,webPreferences:preferences('settings-preload.cjs')
   });
   settingsWindow=w;
   restrict(w);
@@ -646,7 +656,7 @@ function openSettings(){
     probe=null;
     settingsWindow=null;skins?.discard();
   });
-  w.loadFile(settingsPage);
+  w.loadURL(settingsUrl);
 }
 async function open(){
   const size={width:236,height:276};
@@ -654,14 +664,15 @@ async function open(){
   const saved=settings.rememberPosition?await positionStore.restore(screen,size):null;
   const area=screen.getPrimaryDisplay().workArea;
   window=new BrowserWindow({
-    ...size,...(saved||{x:area.x+Math.max(0,area.width-260),y:area.y+Math.max(0,area.height-296)}),
-    transparent:true,backgroundColor:'#00000000',frame:false,alwaysOnTop:settings.alwaysOnTop,resizable:false,hasShadow:false,show:false,
+    ...fit(saved||{x:area.x+area.width-260,y:area.y+area.height-296},
+      saved?(screen.getAllDisplays().find(d=>saved.x>=d.workArea.x&&saved.x<d.workArea.x+d.workArea.width&&saved.y>=d.workArea.y&&saved.y<d.workArea.y+d.workArea.height)?.workArea||screen.getDisplayMatching({...saved,...size}).workArea):area,size),
+    icon,transparent:true,backgroundColor:'#00000000',frame:false,alwaysOnTop:settings.alwaysOnTop,resizable:false,hasShadow:false,show:false,
     title:'Luce',webPreferences:preferences('preload.cjs')
   });
   restrict(window);
   require('./core/display-recovery.cjs').watchPetDisplays(window,screen,{
     platform:process.platform,
-    onDragEnd(){if(settings.rememberPosition)updatePosition();}
+    onDragEnd(){windowDragFinished();if(settings.rememberPosition)updatePosition();}
   });
   window.once('ready-to-show',()=>{settingsWindow?window.showInactive():window.show();native.quiet(settings.gameQuiet);});
   window.on('closed',()=>{chatAbort?.abort();captureAbort?.abort();discardPdf();clearInterval(ticker);window=null;});
@@ -669,7 +680,7 @@ async function open(){
     chatReady=true;
     if(chatRequested){chatRequested=false;focus(window);window.webContents.send('luce:show-chat');}
   });
-  window.loadFile(page);
+  window.loadURL(url);
   ticker=setInterval(()=>{
     if(settings.reduceMotion||!settings.followCursor||!window||!window.isVisible()||window.isMinimized())return;
     const b=window.getContentBounds(), p=screen.getCursorScreenPoint();
@@ -696,6 +707,7 @@ else{
   app.whenReady().then(async()=>{
     session.defaultSession.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
     session.defaultSession.setPermissionCheckHandler(()=>false);
+    if(process.platform==='win32')app.setAppUserModelId?.('app.luce.desktop');
     await load();
     try{await shortcut.apply(settings);}
     catch(err){shortcutWarning=err.message;}

@@ -101,3 +101,21 @@ summary{cursor:pointer}
   .panel-head{flex-wrap:wrap}
   .panel-head>div{width:100%}
 }
+
+/* Drag only the title text. Leave every control out of the native drag region. */
+.bar,.pet button,.panel-head button,#companion button{-webkit-app-region:no-drag}
+.bar span{display:flex;align-items:center;height:100%;-webkit-app-region:drag;user-select:none}
+.panel-head{flex-wrap:wrap}
+.panel-head>div{-webkit-app-region:drag;user-select:none}
+@media(max-width:650px){
+  main:has(#workspace:not([hidden])) .pet{display:none}
+  #workspace{min-width:0}
+  .panel-head>div{width:auto}
+  #send-form{gap:3px}
+  #send-form button{padding:4px 6px}
+}
+@media(max-height:460px){
+  #chat-panel{overflow-y:auto}
+  #messages{min-height:64px}
+  .panel-head{padding-block:4px}
+}

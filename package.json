@@ -1,6 +1,6 @@
 {
   "name": "luce-desktop",
-  "version": "0.7.0-beta.1",
+  "version": "0.7.0-beta.2",
   "description": "An animated Windows desktop companion with your choice of AI API, editable persona, and image and text-file chat.",
   "private": true,
   "main": "src/main.cjs",
@@ -39,7 +39,8 @@
       "unpackDirName": true
     },
     "win": {
-      "signAndEditExecutable": false
+      "icon": "src/ui/luce.ico",
+      "signExecutable": false
     },
     "asarUnpack": [
       "src/native/*.cs",
