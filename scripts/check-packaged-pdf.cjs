@@ -81,7 +81,7 @@ async function check() {
     assert.equal(requests.length,2);
     assert.doesNotMatch(JSON.stringify(requests[1]),/portable page two|unselected-one|PDF test|fixture\.pdf/);
     console.log('Portable EXE: packaged Electron UI and PDFium verified. Only approved page two reached localhost; cancel and history checks passed.');
-    expectedAttachment=/粘贴图片\.png/;
+    expectedAttachment=/本轮图片\.png/;
     await require('./check-packaged-paste.cjs')({wc,run,until,requests,confirm:value=>{choice=value;}});
     assert.equal(confirmations,4);
   }finally{server.close();}
