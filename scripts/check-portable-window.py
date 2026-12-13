@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'], ignore_cleanup_e
                     if page.url.endswith('/ui/'+suffix+'.html'):
                         page.set_default_timeout(12000)
                         return page
-                time.sleep(.15)
+                ctx.pages[0].wait_for_timeout(150) if ctx.pages else time.sleep(.15)
             raise RuntimeError('Missing '+suffix)
         pet = window('index')
         def visible(page):
@@ -36,8 +36,12 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'], ignore_cleanup_e
               screenX+outerWidth <= screen.availLeft+screen.availWidth+10 &&
               screenY+outerHeight <= screen.availTop+screen.availHeight+10""")
         visible(pet)
-        pet.click('#settings-toggle')
-        settings = window('settings')
+        with ctx.expect_page(timeout=16000) as opened:
+            pet.click('#settings-toggle')
+            pet.wait_for_timeout(700)
+            print('IPC rejection:', pet.evaluate("document.body.innerText.includes('无权')"), flush=True)
+        settings = opened.value
+        settings.wait_for_url('**/ui/settings.html')
         visible(settings)
         settings.click('#jump-persona')
         expect(settings.locator('#persona')).to_have_value(marker)
@@ -76,4 +80,3 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'], ignore_cleanup_e
     finally:
         if proc.poll() is None:
             subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],check=False)
-
