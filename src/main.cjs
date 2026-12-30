@@ -146,6 +146,8 @@ function register(){
     await ready;
     if(action==='status')return buddy.status();
     if(action==='start')return buddy.start(arg.minutes,arg.name,arg.focus);
+    if(action==='pause')return buddy.pause();
+    if(action==='resume')return buddy.resume();
     if(action==='stop')return buddy.stop();
     if(action==='greet')return buddy.greet();
     if(action==='listen')return native.listen();

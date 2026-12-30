@@ -87,8 +87,11 @@
   <p id="buddy-status" role="status">计时和语音在本机运行，退出 Luce 后停止。</p>
   <section>
     <h2 id="clock">尚未计时</h2>
+    <div class="timer-controls">
     <button id="focus-start" class="primary">专注 25 分钟</button>
+    <button id="timer-pause" disabled>暂停</button>
     <button id="timer-stop" disabled>取消计时</button>
+    </div>
     <div><input id="reminder" placeholder="提醒内容，如喝水" maxlength="40" aria-label="提醒内容">
     <input type="number" id="minutes" min="1" max="180" value="5" aria-label="分钟"> 分钟
     <button id="remind-start">提醒我</button></div>
