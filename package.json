@@ -1,6 +1,6 @@
 {
   "name": "luce-desktop",
-  "version": "0.7.0-beta.2",
+  "version": "0.7.0-beta.3",
   "description": "An animated Windows desktop companion with your choice of AI API, editable persona, and image and text-file chat.",
   "private": true,
   "main": "src/main.cjs",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/ui/app.js && node --check src/settings-preload.cjs && node --check src/ui/settings.js && node --check src/ui/motion-refined.js",
+    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/core/companion.cjs && node --check src/ui/companion.js && node --check src/ui/app.js && node --check src/settings-preload.cjs && node --check src/ui/settings.js && node --check src/ui/motion-refined.js",
     "dist:win": "electron-builder --win portable --x64 --publish never",
     "pack:linux": "electron-builder --linux --dir --x64 --publish never"
   },

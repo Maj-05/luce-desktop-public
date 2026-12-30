@@ -13,9 +13,10 @@ function companion(dir,emit,now=Date.now,clock=globalThis){
       await fs.rename(file+'.next',file);
     }).catch(()=>emit('好感度暂时无法保存。'));
   }
-  function tick(){
+  function tick(current){
+    if(current!==alarm)return;
     const left=alarm.end-now();
-    if(left>0){handle=clock.setTimeout(tick,Math.min(left,15000));return;}
+    if(left>0){handle=clock.setTimeout(()=>tick(current),Math.min(left,15000));return;}
     const {name,focus}=alarm;
     alarm=null;
     if(focus)earn(5);
@@ -34,7 +35,23 @@ function companion(dir,emit,now=Date.now,clock=globalThis){
       if(!Number.isInteger(minutes)||minutes<1||minutes>180||typeof name!=='string'||name.length>40)
         throw Error('请设置 1 至 180 分钟，提醒最多 40 字。');
       alarm={end:now()+minutes*60000,name:focus?'专注':name.trim()||'休息',focus:!!focus};
-      tick();return status();
+      tick(alarm);return status();
+    },
+    pause(){
+      if(!alarm||alarm.remaining!=null)return status();
+      clock.clearTimeout(handle);
+      const {end,name,focus}=alarm;
+      const remaining=end-now();
+      if(remaining<=0)tick(alarm);
+      else alarm={name,focus,remaining};
+      return status();
+    },
+    resume(){
+      if(alarm?.remaining==null)return status();
+      const {remaining,name,focus}=alarm;
+      alarm={name,focus,end:now()+remaining};
+      tick(alarm);
+      return status();
     },
     stop(){clock.clearTimeout(handle);alarm=null;return status();},
     greet(){

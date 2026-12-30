@@ -1,7 +1,7 @@
 name: Windows build
 on:
   push:
-    branches: [main, verify/windows-070-beta2]
+    branches: [main, verify/windows-070-beta3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,9 +61,9 @@ jobs:
           name: Luce-Windows-x64
           path: dist/release/*
           if-no-files-found: error
-  release-070-beta2:
+  release-070-beta3:
     needs: portable
-    if: github.event_name == 'push' && github.repository == 'Maj-05/luce-desktop-public' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Luce Desktop v0.7.0-beta.2'
+    if: github.event_name == 'push' && github.repository == 'Maj-05/luce-desktop-public' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release Luce Desktop v0.7.0-beta.3'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          zip=Luce-0.7.0-beta.2-Windows-x64.zip
-          grep -E '^[0-9a-f]{64}  Luce-0\.7\.0-beta\.2-Windows-x64\.zip$' SHA256SUMS.txt | sha256sum --check
+          zip=Luce-0.7.0-beta.3-Windows-x64.zip
+          grep -E '^[0-9a-f]{64}  Luce-0\.7\.0-beta\.3-Windows-x64\.zip$' SHA256SUMS.txt | sha256sum --check
           unzip -p "$zip" RELEASE-NOTES.md > notes.md
-          gh release create --prerelease v0.7.0-beta.2 "$zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luce Desktop v0.7.0-beta.2" --notes-file notes.md
+          gh release create --prerelease v0.7.0-beta.3 "$zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Luce Desktop v0.7.0-beta.3" --notes-file notes.md

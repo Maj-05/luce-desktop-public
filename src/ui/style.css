@@ -59,6 +59,7 @@ main{display:flex;gap:4px;height:100vh;padding:4px}.pet{width:228px;flex:0 0 228
 #companion::backdrop{background:#090e1db0}
 #companion header,#companion section div{display:flex;gap:6px;align-items:center;justify-content:space-between}
 #companion section div{margin-top:8px}
+#companion .timer-controls{flex-wrap:wrap;justify-content:flex-start}
 #companion section{padding:12px;margin-top:10px;border-radius:12px;background:#202945}
 #companion h2{font-size:15px;margin:0 0 7px;color:#d4dfff;overflow-wrap:anywhere}
 #companion input,#companion select{background:#11192d;color:inherit;border:1px solid #536589;border-radius:6px;padding:6px;flex:1;min-width:0}

@@ -12,20 +12,28 @@
     toastTimer=setTimeout(()=>{toast.hidden=true;},4200);
   }
   function fail(err){feedback(alertText(err));}
+  const pause=$('timer-pause');
+  let pending=false,current=null;
+  function controls(){
+    $('focus-start').disabled=$('remind-start').disabled=pending||!!current;
+    pause.disabled=$('timer-stop').disabled=pending||!current;
+    pause.textContent=current?.remaining!=null?'继续':'暂停';
+  }
   function update({points,alarm}){
+    current=alarm;
+    controls();
     $('bond').textContent=(points>=30?'挚友':points>=10?'熟悉':'初识')+' · 好感 '+points;
     $('bond-meter').value=Math.min(points,30);
     $('celebrate').disabled=points<10;
-    $('focus-start').disabled=$('remind-start').disabled=!!alarm;
-    $('timer-stop').disabled=!alarm;
+    const paused=alarm?.remaining!=null;
     clearInterval(tick);
     function renderClock(){
-      const left=Math.max(0,Math.ceil((alarm.end-Date.now())/1000));
+      const left=Math.max(0,Math.ceil((alarm.remaining??(alarm.end-Date.now()))/1000));
       const text=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
-      clock.textContent=alarm.name+' · '+text;
-      $('buddy-toggle').textContent=text;
+      clock.textContent=alarm.name+(paused?' · 已暂停 · ':' · ')+text;
+      $('buddy-toggle').textContent=paused?'已暂停':text;
     }
-    if(alarm){renderClock();tick=setInterval(renderClock,1000);}
+    if(alarm){renderClock();if(!paused)tick=setInterval(renderClock,1000);}
     else{clock.textContent='尚未计时';$('buddy-toggle').textContent='陪伴';}
   }
   const sync=()=>bridge.buddy('status').then(update).catch(fail);
@@ -39,11 +47,25 @@
   $('focus-start').onclick=()=>timer(25,'专注',true);
   $('remind-start').onclick=()=>timer(Number($('minutes').value),$('reminder').value,false);
   function timer(minutes,name,focus){
-    return bridge.buddy('start',{minutes,name,focus}).then(data=>{
-      update(data);feedback('计时中，关闭此面板后仍会提醒。');
-    }).catch(fail);
+    return changeTimer('start','计时中，关闭此面板后仍会提醒。',{minutes,name,focus});
   }
-  $('timer-stop').onclick=()=>bridge.buddy('stop').then(data=>{update(data);feedback('计时已取消。');}).catch(fail);
+  async function changeTimer(action,message,arg){
+    if(pending)return;
+    pending=true;
+    controls();
+    try{
+      const data=await bridge.buddy(action,arg);
+      update(data);
+      if(data.alarm||action==='stop')feedback(message);
+    }catch(err){fail(err);}
+    finally{pending=false;controls();}
+  }
+  pause.onclick=event=>{
+    if(event.detail>1)return;
+    if(current?.remaining!=null)return changeTimer('resume','已继续计时。');
+    return changeTimer('pause','已暂停，点击继续恢复计时。');
+  };
+  $('timer-stop').onclick=()=>changeTimer('stop','计时已取消。');
   $('sprite').addEventListener('click',event=>{
     if(!event.isTrusted||busy)return;
     bridge.buddy('greet').then(data=>{
